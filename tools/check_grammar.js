@@ -105,14 +105,130 @@ const BASE = 'http://127.0.0.1:8765/index.html';
 
   console.log('  → 音频断言：', bad ? ('FAIL（' + bad + ' 项）') : 'PASS');
 
-  // 返回列表，筛选是否保持
-  doc.querySelector('#btn-back').click();
-  await wait(320);
-  console.log('返回后：可见', vis().length, '条 / 胶囊', doc.querySelector('.chip.on').textContent.trim(),
-    '/ 搜索框值「' + (doc.querySelector('#g-search') || {}).value + '」');
+  // ---- 例句点词断言 ----
+  // 例句必须被切成可点的 .kw；切完拼回去要和原句一字不差；点开要有释义和详情入口
+  let kwBad = 0;
+  // 上一步点框播放留下的高亮还没散掉，先等它结束再验证「点词不误触朗读」
+  if (au) { try { au.pause && au.pause(); } catch (e) {} }
+  await wait(420);
+  const playingBefore = (win.__krAudio ? win.__krAudio() : {}).playing;
+  const kws = [...doc.querySelectorAll('.g-card .ex-ko .kw')];
+  console.log('  可点词数：', kws.length);
+  if (kws.length < 3) { kwBad++; console.log('    ✗ 可点词太少，切词可能没生效'); }
+
+  // 拼回去必须和原句一致（不能吞字、丢标点）
+  const grammarJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/grammar.json'), 'utf8'));
+  const curId = (doc.querySelector('[data-gdone]') || {}).dataset;
+  const curG = curId ? grammarJson.find(g => g.id === curId.gdone) : null;
+  if (curG) {
+    [...doc.querySelectorAll('.g-card .ex-ko')].forEach((ko, i) => {
+      const src = curG.ex[i] && curG.ex[i].kr;
+      if (src && ko.textContent !== src) {
+        kwBad++;
+        console.log('    ✗ 第 ' + (i + 1) + ' 句切词后不一致：'
+          + JSON.stringify(ko.textContent) + ' ≠ ' + JSON.stringify(src));
+      }
+    });
+  }
+
+  const pop = doc.querySelector('#kwpop');
+  const words = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/words.json'), 'utf8'));
+  const lex = win.__krLex ? win.__krLex() : { loaded: false };
+  console.log('  切词表：' + (lex.loaded ? '已加载 ' + lex.forms + ' 形态 / ' + lex.lemmas + ' 原形' : '未加载 ✗'));
+  if (!lex.loaded) { kwBad++; console.log('    ✗ grammar_lex.json 没加载'); }
+  const pick = kws.find(k => words.some(w => w.korean === k.dataset.kw));
+  if (!pick) { kwBad++; console.log('    ✗ 找不到能对上词库的词，无法验证浮层'); }
+  else {
+    pick.click();
+    await wait(140);
+    const open = pop && !pop.hidden;
+    const zh = open ? ((pop.querySelector('.kwp-zh') || {}).textContent || '') : '';
+    console.log('  点词「' + pick.textContent + '」→ 原形 ' + pick.dataset.kw
+      + ' / 浮层 ' + (open ? '已弹出' : '未弹出') + ' / 释义：' + (zh || '(空)'));
+    if (!open) { kwBad++; console.log('    ✗ 词卡没有弹出'); }
+    else if (!zh.trim()) { kwBad++; console.log('    ✗ 词卡没有中文释义'); }
+    else if (!pop.querySelector('[data-entry]')) { kwBad++; console.log('    ✗ 词卡缺「详情」入口'); }
+    else {
+      // 点词不能误触整句朗读：只比较点击前后的高亮数，不用绝对值
+      const au2 = win.__krAudio ? win.__krAudio() : null;
+      const playingAfter = au2 ? au2.playing : 0;
+      console.log('    （点词是否误触朗读：高亮 ' + playingBefore + ' → ' + playingAfter
+        + (playingAfter > playingBefore ? ' ✗' : ' ✓') + '）');
+      if (playingAfter > playingBefore) { kwBad++; console.log('    ✗ 点词触发了整句播放'); }
+    }
+    doc.body.click();
+    await wait(80);
+    if (pop && !pop.hidden) { kwBad++; console.log('    ✗ 点空白处词卡没关闭'); }
+  }
+  console.log('  → 点词断言：', kwBad ? ('FAIL（' + kwBad + ' 项）') : 'PASS');
+
+  // ---- 已学会断言 ----
+  let doneBad = 0;
+  const totalBefore = vis().length;
+
+  // 先回到列表再进详情，避免沿用上面的筛选态
+  await nav('grammar/g060');
+  const learnBtn = doc.querySelector('[data-gdone]');
+  if (!learnBtn) { doneBad++; console.log('    ✗ 详情页没有「标记为已学会」按钮'); }
+  else {
+    const gid = learnBtn.dataset.gdone;
+    learnBtn.click();
+    await wait(220);
+    const btn2 = doc.querySelector('[data-gdone]');
+    let stored = {};
+    try { stored = JSON.parse(win.localStorage.getItem('krlearn.v1') || '{}').grammarDone || {}; } catch (e) {}
+    console.log('  标记已学会：按钮变「' + (btn2 ? btn2.textContent.trim() : '?')
+      + '」/ 存档 ' + (stored[gid] ? '已写入' : '未写入'));
+    if (!btn2 || !/已学会/.test(btn2.textContent)) { doneBad++; console.log('    ✗ 按钮状态没切换'); }
+    if (!stored[gid]) { doneBad++; console.log('    ✗ grammarDone 没落盘'); }
+
+    // 回列表：该条应从主列表消失，折叠区出现
+    doc.querySelector('#btn-back').click();
+    await wait(340);
+    const s2 = doc.querySelector('#g-search');
+    if (s2) { s2.value = ''; s2.dispatchEvent(new win.Event('input')); }
+    const chipAll = doc.querySelector('[data-gf="全部"]');
+    if (chipAll) chipAll.click();
+    await wait(140);
+    const fold = doc.querySelector('.g-fold-btn');
+    const inMain = [...doc.querySelectorAll('#g-list .g-item')]
+      .some(it => it.dataset.go === 'grammar/' + gid);
+    console.log('  返回列表：主列表 ' + vis().length + ' 条（之前 ' + totalBefore + '）'
+      + ' / 仍在主列表 ' + inMain
+      + ' / 折叠区「' + (fold ? fold.textContent.replace(/\s+/g, ' ').trim() : '(无)') + '」');
+    if (inMain) { doneBad++; console.log('    ✗ 已学会的条目还留在主列表'); }
+    if (!fold) { doneBad++; console.log('    ✗ 没有出现「已学会」折叠区'); }
+
+    if (fold) {
+      fold.click();
+      await wait(220);
+      const doneItems = [...doc.querySelectorAll('.g-list-done .g-item')];
+      const found = doneItems.some(it => it.dataset.go === 'grammar/' + gid);
+      console.log('  展开折叠区：' + doneItems.length + ' 条 / 含该条 ' + found);
+      if (!found) { doneBad++; console.log('    ✗ 展开后找不到已学会条目'); }
+    }
+
+    // 「未学」筛选不能包含它
+    const chipUndone = doc.querySelector('[data-gf="未学"]');
+    if (chipUndone) {
+      chipUndone.click();
+      await wait(140);
+      const still = [...doc.querySelectorAll('#g-list .g-item')]
+        .filter(e => e.style.display !== 'none')
+        .some(it => it.dataset.go === 'grammar/' + gid);
+      console.log('  筛「未学」：可见 ' + vis().length + ' 条 / 含已学会 ' + still);
+      if (still) { doneBad++; console.log('    ✗ 「未学」筛选没排除已学会条目'); }
+    }
+
+    // 收尾：取消标记，留干净存档
+    await nav('grammar/' + gid);
+    const b3 = doc.querySelector('[data-gdone]');
+    if (b3) { b3.click(); await wait(160); }
+  }
+  console.log('  → 已学会断言：', doneBad ? ('FAIL（' + doneBad + ' 项）') : 'PASS');
 
   console.log('\nJS 错误：', errs.length ? errs.slice(0, 3) : '无');
-  const ok = !errs.length && !bad;
+  const ok = !errs.length && !bad && !kwBad && !doneBad;
   console.log('RESULT:', ok ? 'PASS' : 'FAIL');
   dom.window.close();
   process.exit(ok ? 0 : 1);

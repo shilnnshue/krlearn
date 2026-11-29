@@ -569,6 +569,90 @@ input { font-family: inherit; font-size: inherit; }
 }
 .g-nav .btn { font-size: 12.5px; padding: 9px 13px; max-width: 48%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* ---- 语法：已学会 ---- */
+.g-item.g-done { opacity: .62; }
+.g-ok {
+  flex: 0 0 auto; font-size: 11px; font-weight: 600; color: var(--accent);
+  margin-left: -2px;
+}
+.g-item.g-done .g-form { text-decoration: line-through; text-decoration-thickness: 1px; text-decoration-color: var(--line-2); }
+/* 「已学会」按钮：详情页头部右下，未标记是描边，已标记是填充 */
+.g-learn {
+  margin-top: 14px; font: inherit; font-size: 12.5px; cursor: pointer;
+  padding: 8px 15px; border-radius: 999px;
+  border: 1px solid var(--line-2); background: transparent; color: var(--text-2);
+  transition: border-color .14s, color .14s, background .14s;
+  -webkit-tap-highlight-color: transparent;
+}
+.g-learn:hover { border-color: var(--accent); color: var(--accent); }
+.g-learn.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+
+/* ---- 语法：已学会折叠区 ---- */
+.g-fold { margin-top: 16px; }
+.g-fold-btn {
+  width: 100%; display: flex; align-items: center; justify-content: space-between;
+  font: inherit; font-size: 12.5px; cursor: pointer; padding: 11px 14px;
+  background: var(--surface); border: 1px dashed var(--line-2);
+  border-radius: var(--radius-sm); color: var(--muted);
+  -webkit-tap-highlight-color: transparent;
+}
+.g-fold-btn:hover { border-color: var(--accent); color: var(--accent); }
+.g-fold-ar { font-size: 11.5px; opacity: .8; }
+.g-list-done { margin-top: 9px; }
+
+/* ---- 语法例句：点词 ---- */
+.g-tip {
+  font-size: 11px; color: var(--muted); font-weight: 400;
+  letter-spacing: 0; margin-left: 8px;
+}
+.ex-ko .kw {
+  font-weight: inherit; color: inherit; cursor: pointer;
+  border-bottom: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent);
+  padding-bottom: .5px;
+  -webkit-tap-highlight-color: transparent;
+  transition: color .12s, border-color .12s;
+}
+.ex-ko .kw:hover { color: var(--accent); border-bottom-color: var(--accent); }
+.ex-ko .kw:active { background: var(--accent-soft); }
+/* 正在查看的那个词：底色实心，一眼能对上浮层说的是哪个词 */
+.ex-ko .kw.on {
+  color: var(--accent-ink); background: var(--accent);
+  border-bottom-color: transparent; border-radius: 3px;
+  padding: 0 2px; margin: 0 -2px;
+}
+
+/* ---- 点词浮层 ---- */
+#kwpop {
+  position: fixed; z-index: 80;
+  background: var(--surface); border: 1px solid var(--line-2);
+  border-radius: 13px; padding: 13px 15px 11px;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .16), 0 2px 8px rgba(0, 0, 0, .07);
+  opacity: 0; transform: translateY(-4px);
+  transition: opacity .13s ease, transform .13s ease;
+}
+#kwpop.on { opacity: 1; transform: translateY(0); }
+.kwp-head { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; }
+.kwp-ko { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+.kwp-rom { font-size: 11.5px; color: var(--muted); font-family: var(--mono); }
+.kwp-pos {
+  font-size: 10px; padding: 1.5px 5px; border-radius: 4px;
+  background: var(--accent-soft); color: var(--accent);
+}
+.kwp-from { font-size: 11.5px; color: var(--muted); margin-top: 5px; }
+.kwp-from b { color: var(--text-2); font-weight: 600; }
+.kwp-zh { font-size: 13.5px; color: var(--text); line-height: 1.6; margin-top: 6px; }
+.kwp-foot {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; margin-top: 11px; padding-top: 9px; border-top: 1px solid var(--line);
+}
+.kwp-foot button {
+  font: inherit; font-size: 12px; cursor: pointer;
+  background: transparent; border: none; padding: 3px 0; color: var(--muted);
+  -webkit-tap-highlight-color: transparent;
+}
+.kwp-foot .kwp-go { color: var(--accent); font-weight: 600; }
+.kwp-foot button:hover { text-decoration: underline; }
+
 /* ============ 赞赏 ============ */
 /* Hero 用主题色的极淡光晕做底，进这一页就有视觉重心。
    先给一条纯色兜底，再给渐变 —— color-mix 在旧浏览器不支持时整条声明会失效，

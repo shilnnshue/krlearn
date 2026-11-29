@@ -29,8 +29,13 @@ run_node() {   # $1=脚本  $2=回显行数
   [ "$rc" = "0" ] || FAIL=1
 }
 
-line "== 1/7 数据自检（结构 + 音频文件 + 指纹 + 语法）=="
+line "== 1/7 数据自检（结构 + 音频文件 + 指纹 + 语法 + 点词表）=="
 if "$PY" tools/check_data.py; then :; else FAIL=1; fi
+# 语法例句点词用的词形表：覆盖率 / 切完拼回一字不差 / 体积
+out=$("$PY" tools/check_lex.py 2>&1); rc=$?
+printf '%s
+' "$out" | grep -E '词形表|覆盖|✗|RESULT'
+[ "$rc" = "0" ] || FAIL=1
 
 SERVED=0
 # 注意：Windows 版 curl 写 /dev/null 会报 rc=23（Write error），必须让 shell 重定向

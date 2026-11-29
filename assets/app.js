@@ -40,6 +40,8 @@ function toast(msg) {
 const DEFAULTS = {
   settings: { deck: 'yonsei1', theme: 'auto', accent: 'jade', newPerDay: 20, mode: 'classic', roman: true, showZh: true, autoWord: false, autoSent: false, ttsFallback: true },
   progress: {}, log: {}, notes: {}, sentStar: {}, customDecks: [],
+  // 语法「已学会」：{ gid: 时间戳 }。学过的默认从列表里折叠起来，避免每次重头翻。
+  grammarDone: {},
   meta: { updatedAt: 0 }        // 云同步用：谁的时间戳新谁说了算
 };
 let DB = JSON.parse(JSON.stringify(DEFAULTS));
@@ -51,7 +53,7 @@ function load() {
       const o = JSON.parse(raw);
       DB = Object.assign({}, DEFAULTS, o);
       DB.settings = Object.assign({}, DEFAULTS.settings, o.settings || {});
-      ['progress', 'log', 'notes', 'sentStar'].forEach(k => { DB[k] = o[k] || {}; });
+      ['progress', 'log', 'notes', 'sentStar', 'grammarDone'].forEach(k => { DB[k] = o[k] || {}; });
       DB.customDecks = o.customDecks || [];
     }
   } catch (e) { console.warn('load failed', e); }
@@ -303,14 +305,95 @@ window.__krAudio = () => ({ paused: AU.paused, pos: +AU.currentTime.toFixed(2), 
                             playing: document.querySelectorAll('.playing').length,
                             tts: HAS_TTS ? window.speechSynthesis.speaking : null,
                             say: curSayText });
+// 语法点词用的只读钩子：验收脚本靠它确认切词表加载成功、以及某个词还原成什么
+window.__krLex = () => ({
+  loaded: !!LEX.map,
+  forms: LEX.map ? Object.keys(LEX.map).length : 0,
+  lemmas: LEX.lemma ? LEX.lemma.size : 0,
+  has: word => lexLookup(word),
+});
 
 document.addEventListener('click', e => {
+  // 例句里的可点词：只弹词卡，不触发整句朗读
+  if (e.target.closest('.kw')) return;
   const b = e.target.closest('[data-play]');
   if (!b) return;
   e.stopPropagation();
   aqStop();                       // 手动点 = 打断自动朗读
   playSrc(b.dataset.play, b);
 });
+
+/* ---------- 点词浮层 ----------
+   点例句里的 .kw → 取其 data-kw（原形）在词库里找 → 浮一张小卡。
+   找不到词条（助词/系词这种补充词）就只提示一句，不弹空卡。
+------------------------------------ */
+let kwCur = null;                 // 当前被点开的词，用来加高亮 / 关闭时清掉
+
+function kwPopHide() {
+  const p = $('#kwpop');
+  if (p) { p.hidden = true; p.classList.remove('on'); }
+  if (kwCur) { kwCur.classList.remove('on'); kwCur = null; }
+}
+
+function kwPopShow(el) {
+  const pop = $('#kwpop');
+  if (!pop) return;
+  if (kwCur === el && !pop.hidden) { kwPopHide(); return; }   // 再点同一个词 = 收起
+  if (kwCur) kwCur.classList.remove('on');
+  kwCur = el;
+  el.classList.add('on');
+
+  const lemma = el.dataset.kw;
+  const form = el.dataset.kwform || lemma;
+  const w = lemmaEntry(lemma);
+  if (!w) { kwPopHide(); toast('「' + form + '」暂时没有单独的词条'); return; }
+
+  pop.innerHTML = `
+    <div class="kwp-head">
+      <span class="kwp-ko">${esc(w.korean)}</span>
+      ${w.romanization ? `<span class="kwp-rom">${esc(w.romanization)}</span>` : ''}
+      <span class="kwp-pos">${esc(w.pos || '')}</span>
+    </div>
+    ${form !== w.korean ? `<div class="kwp-from">句中形式：<b>${esc(form)}</b></div>` : ''}
+    <div class="kwp-zh">${esc(w.chinese)}</div>
+    <div class="kwp-foot">
+      <button class="kwp-go" data-entry="${esc(w.id)}">详情 ›</button>
+      <button class="kwp-x">关闭</button>
+    </div>`;
+  pop.hidden = false;
+  pop.classList.add('on');
+
+  // 定位：优先放在词的上方（不挡后面几条例句），上面放不下才翻到下方，
+  // 左右夹在视口内。例句是竖排的，往下弹很容易盖住下一句，所以默认朝上。
+  const r = el.getBoundingClientRect();
+  const pw = Math.min(260, window.innerWidth - 24);
+  pop.style.width = pw + 'px';
+  const ph = pop.offsetHeight || 120;
+  let left = r.left + r.width / 2 - pw / 2;
+  left = Math.max(12, Math.min(left, window.innerWidth - pw - 12));
+  let top = r.top - ph - 8;
+  if (top < 12) top = Math.min(r.bottom + 8, window.innerHeight - ph - 12);
+  if (top < 12) top = 12;
+  pop.style.left = left + 'px';
+  pop.style.top = top + 'px';
+
+  pop.querySelector('.kwp-x').onclick = kwPopHide;
+  const goBtn = pop.querySelector('.kwp-go');
+  if (goBtn) goBtn.onclick = () => { kwPopHide(); go('entry', w.id); };
+}
+
+document.addEventListener('click', e => {
+  const kw = e.target.closest('.kw');
+  if (kw) {
+    e.stopPropagation();
+    kwPopShow(kw);
+    return;
+  }
+  const pop = $('#kwpop');
+  if (pop && !pop.hidden && !e.target.closest('#kwpop')) kwPopHide();
+}, true);
+
+document.addEventListener('keydown', e => { if (e.key === 'Escape') kwPopHide(); });
 
 /* ==================== 状态标签 ==================== */
 function statePill(w) {
@@ -1526,8 +1609,122 @@ function viewDecks() {
 /* ==================== 语法 ==================== */
 let gFilter = '全部';          // 列表页筛选状态，进详情再返回时保持不变
 let gQuery = '';               // 搜索词同理，否则返回后框空了但结果还是过滤过的
+let gDoneOpen = false;         // 「已学会」折叠区是否展开
 
 function grammarAll() { return DATA.grammar || []; }
+
+/* ---------- 例句点词：词形反查 ----------
+   韩语是黏着语，例句里出现的是 먹었어요，词库里只有 먹다。
+   data/grammar_lex.json 已经把这些「剥不出正确原形」的形态预先建好表，
+   这里做两件事：
+     1) 建索引 BUILT.LEX = { 形态: 原形 }
+     2) splitKo() 把句子切成 [可点片段 | 不可点碎片]，最长匹配优先
+   体积只有 24KB / gzip 7KB，没必要做懒加载。
+-------------------------------------------- */
+const LEX = { map: null, suf: [], lemma: null, maxlen: 1 };
+
+function buildLex(d) {
+  if (!d || !d.f) return;
+  const m = Object.create(null);
+  for (let i = 0; i < d.f.length; i++) m[d.f[i]] = d.l[d.b[i]];
+  LEX.map = m;
+  LEX.suf = d.s || [];
+  LEX.lemma = new Set(d.l || []);
+  LEX.maxlen = d.f.reduce((mx, f) => Math.max(mx, f.length), 1);
+}
+
+const HANGUL_RUN = /[가-힣]+/g;
+
+function lexLookup(c) {
+  if (!LEX.map) return null;
+  const hit = LEX.map[c];
+  if (hit) return hit;
+  // 剥词尾：只认「剥出的词干 + 다」在词库里，否则 물을 会被剥成 묻다
+  for (let i = 0; i < LEX.suf.length; i++) {
+    const sf = LEX.suf[i];
+    if (sf.length >= c.length) continue;
+    if (!c.endsWith(sf)) continue;
+    const cand = c.slice(0, c.length - sf.length) + '다';
+    if (LEX.lemma.has(cand)) return cand;
+  }
+  return null;
+}
+
+/* 把例句切成 [{t:'word', s:'먹었어요', lemma:'먹다'} | {t:'raw', s:' '}] */
+function splitKo(sent) {
+  const out = [];
+  let last = 0;
+  HANGUL_RUN.lastIndex = 0;
+  let m;
+  while ((m = HANGUL_RUN.exec(sent))) {
+    if (m.index > last) out.push({ t: 'raw', s: sent.slice(last, m.index) });
+    const word = m[0];
+    let j = 0;
+    while (j < word.length) {
+      let found = null;
+      const maxL = Math.min(LEX.maxlen, word.length - j);
+      for (let L = maxL; L > 0; L--) {
+        const lem = lexLookup(word.slice(j, j + L));
+        if (lem) { found = { len: L, lem }; break; }
+      }
+      if (found) {
+        out.push({ t: 'word', s: word.slice(j, j + found.len), lemma: found.lem });
+        j += found.len;
+      } else {
+        out.push({ t: 'raw', s: word[j] });
+        j++;
+      }
+    }
+    last = m.index + word.length;
+  }
+  if (last < sent.length) out.push({ t: 'raw', s: sent.slice(last) });
+  return out;
+}
+
+/* 单词 → 词库条目（点词后弹卡片用）。
+   词库只收原形，所以按 korean 字段建一张索引；boot 时建一次，O(1) 查。 */
+function lemmaEntry(lemma) {
+  if (!DATA.koMap) {
+    DATA.koMap = Object.create(null);
+    (DATA.words || []).forEach(w => {
+      if (!DATA.koMap[w.korean]) DATA.koMap[w.korean] = w;   // 同形词取第一条
+    });
+  }
+  return DATA.koMap[lemma] || null;
+}
+
+function exSentenceHtml(sent) {
+  if (!LEX.map) return esc(sent);
+  return splitKo(sent).map(p => p.t === 'word'
+    ? `<b class="kw" data-kw="${esc(p.lemma)}" data-kwform="${esc(p.s)}">${esc(p.s)}</b>`
+    : esc(p.s)).join('');
+}
+
+/* ---------- 已学会 ---------- */
+function gIsDone(gid) { return !!(DB.grammarDone && DB.grammarDone[gid]); }
+function gDoneCount() {
+  const done = DB.grammarDone || {};
+  return grammarAll().filter(g => done[g.id]).length;
+}
+function gToggleDone(gid) {
+  DB.grammarDone = DB.grammarDone || {};
+  if (DB.grammarDone[gid]) { delete DB.grammarDone[gid]; toast('已取消标记'); }
+  else { DB.grammarDone[gid] = Date.now(); toast('标记为已学会'); }
+  save();
+}
+
+function gItemHtml(g) {
+  const done = gIsDone(g.id);
+  return `
+    <div class="g-item${done ? ' g-done' : ''}" data-go="grammar/${g.id}" data-level="${g.level}"
+         data-k="${esc((g.form + ' ' + g.meaning + ' ' + g.cat).toLowerCase())}">
+      <div class="g-top"><span class="g-form">${esc(g.form)}</span>
+        ${done ? '<span class="g-ok" title="已学会">✓</span>' : ''}
+        <span class="g-lv">${g.level}</span></div>
+      <div class="g-mean">${esc(g.meaning)}</div>
+      <div class="g-attach">${esc(g.attach)}</div>
+    </div>`;
+}
 
 function viewGrammar() {
   const all = grammarAll();
@@ -1539,25 +1736,35 @@ function viewGrammar() {
   const cnt = { '全部': all.length };
   all.forEach(g => { cnt[g.level] = (cnt[g.level] || 0) + 1; });
 
-  const chips = ['全部', '初级', '中级', '高级'].filter(k => cnt[k])
+  // 「未学」是筛选条件而不是级别，单独放在最前面，因为这是日常最常用的视图
+  const undone = all.filter(g => !gIsDone(g.id)).length;
+  cnt['未学'] = undone;
+
+  const chips = ['全部', '未学', '初级', '中级', '高级'].filter(k => cnt[k])
     .map(k => `<button class="chip ${gFilter === k ? 'on' : ''}" data-gf="${k}">`
       + `${k}<span>${cnt[k]}</span></button>`).join('');
 
-  const items = all.map(g => `
-    <div class="g-item" data-go="grammar/${g.id}" data-level="${g.level}"
-         data-k="${esc((g.form + ' ' + g.meaning + ' ' + g.cat).toLowerCase())}">
-      <div class="g-top"><span class="g-form">${esc(g.form)}</span><span class="g-lv">${g.level}</span></div>
-      <div class="g-mean">${esc(g.meaning)}</div>
-      <div class="g-attach">${esc(g.attach)}</div>
-    </div>`).join('');
+  // 已学会的不进主列表，折叠到下面一行里，默认收起
+  const doneList = all.filter(g => gIsDone(g.id));
+  const mainList = all.filter(g => !gIsDone(g.id));
+  const list = mainList.map(gItemHtml).join('');
+  const fold = doneList.length ? `
+    <div class="g-fold" id="g-fold">
+      <button class="g-fold-btn" data-gfold="1">
+        <span>✓ 已学会 ${doneList.length} 条</span>
+        <span class="g-fold-ar">${gDoneOpen ? '收起' : '展开'}</span>
+      </button>
+      ${gDoneOpen ? `<div class="g-list g-list-done">${doneList.map(gItemHtml).join('')}</div>` : ''}
+    </div>` : '';
 
   return `
-  <div class="g-intro">共 <b>${all.length}</b> 条语法，每条给到「接续 → 意思 → 例句 → 易错点」。</div>
+  <div class="g-intro">共 <b>${all.length}</b> 条语法，每条给到「接续 → 意思 → 例句 → 易错点」。${doneList.length ? `已学会 <b>${doneList.length}</b> 条。` : ''}</div>
   <div class="g-filters">${chips}</div>
   <input class="g-search" id="g-search" placeholder="搜语法或意思，例如 고 싶다、想要"
          value="${esc(gQuery)}" autocomplete="off" spellcheck="false">
-  <div class="g-list" id="g-list">${items}</div>
-  <div class="empty" id="g-none" hidden><div class="t">没有匹配的语法</div></div>`;
+  <div class="g-list" id="g-list">${list}</div>
+  <div class="empty" id="g-none" hidden><div class="t">没有匹配的语法</div></div>
+  ${fold}`;
 }
 
 function viewGrammarDetail(id) {
@@ -1570,12 +1777,16 @@ function viewGrammarDetail(id) {
   const g = all[i];
   const prev = all[i - 1];
   const next = all[i + 1];
+  const done = gIsDone(g.id);
 
   return `
   <div class="g-head">
     <div class="g-form-xl">${esc(g.form)}</div>
     <div class="g-meta"><span class="g-lv">${g.level}</span><span class="g-cat">${esc(g.cat)}</span></div>
     <div class="g-mean-xl">${esc(g.meaning)}</div>
+    <button class="g-learn ${done ? 'on' : ''}" data-gdone="${g.id}">
+      ${done ? '✓ 已学会' : '标记为已学会'}
+    </button>
   </div>
 
   <div class="card g-card">
@@ -1585,13 +1796,13 @@ function viewGrammarDetail(id) {
   <div class="sec-title">怎么用</div>
   <div class="card g-card"><div class="g-desc">${esc(g.desc)}</div></div>
 
-  <div class="sec-title">例句 · ${g.ex.length} 条</div>
+  <div class="sec-title">例句 · ${g.ex.length} 条<span class="g-tip">点句中的词可以查意思</span></div>
   <div class="card g-card">
     ${g.ex.map((e, i) => `
     <div class="ex-item" data-play="${esc(URLS.gex(g.id, i + 1))}">
       <div class="ex-top">
         <div style="flex:1">
-          <div class="ex-ko kr">${esc(e.kr)}</div>
+          <div class="ex-ko kr">${exSentenceHtml(e.kr)}</div>
           <div class="ex-zh">${esc(e.zh)}</div>
         </div>
         ${spk(URLS.gex(g.id, i + 1), 28, null, e.kr)}
@@ -1853,7 +2064,7 @@ function bindView() {
       gQuery = gs.value;
       let shown = 0;
       document.querySelectorAll('#g-list .g-item').forEach(it => {
-        const okLv = gFilter === '全部' || it.dataset.level === gFilter;
+        const okLv = gFilter === '全部' || gFilter === '未学' || it.dataset.level === gFilter;
         const okQ = !q || it.dataset.k.indexOf(q) >= 0;
         const vis = okLv && okQ;
         it.style.display = vis ? '' : 'none';
@@ -1872,6 +2083,20 @@ function bindView() {
       });
     });
     applyG();          // 从详情页返回时把之前的筛选状态还原
+  }
+  // 「已学会」折叠区
+  const foldBtn = document.querySelector('[data-gfold]');
+  if (foldBtn) {
+    foldBtn.onclick = () => { gDoneOpen = !gDoneOpen; render(); };
+  }
+  // 详情页：标记已学会
+  const gd = document.querySelector('[data-gdone]');
+  if (gd) {
+    gd.onclick = () => {
+      gToggleDone(gd.dataset.gdone);
+      render();                 // 按钮状态要跟着变
+      window.scrollTo(0, 0);
+    };
   }
   document.querySelectorAll('[data-act]').forEach(b => {
     b.onclick = () => {
@@ -2270,17 +2495,19 @@ async function boot() {
   rescueArchive();
   load(); applyTheme();
   try {
-    const [L, W, D, C, LM, G] = await Promise.all([
+    const [L, W, D, C, LM, G, GX] = await Promise.all([
       fetch('data/letters.json').then(r => r.json()),
       fetch('data/words.json').then(r => r.json()),
       fetch('data/decks.json').then(r => r.json()),
       fetch('data/conjugations.json').then(r => r.json()).catch(() => ({})),
       fetch('data/legacy.json').then(r => r.json()).catch(() => ({})),
       fetch('data/grammar.json').then(r => r.json()).catch(() => []),
+      fetch('data/grammar_lex.json').then(r => r.json()).catch(() => null),
     ]);
     DATA.letters = L; DATA.words = W; DATA.decks = D; DATA.conj = C;
     DATA.legacy = LM;                 // 旧 id → 韩文，只用于迁移老存档
     DATA.grammar = G || [];
+    buildLex(GX);                     // 语法例句点词用的词形反查表
     DATA.wordMap = {};
     W.forEach(w => { DATA.wordMap[w.id] = w; });
   } catch (e) {

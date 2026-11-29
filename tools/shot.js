@@ -70,7 +70,10 @@ class CDP {
     });
     console.log('PAGE_ERRS:', errs.result.value);
 
-    const shot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
+    // 默认截整页（方便一眼看完长页面）；SHOT_VIEWPORT=1 时只截视口，
+    // 用来验收「滚动到某位置时的实际观感」，也避免超长页面被压成一条细线。
+    const beyond = process.env.SHOT_VIEWPORT !== '1';
+    const shot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: beyond });
     fs.writeFileSync(out, Buffer.from(shot.data, 'base64'));
     console.log('SAVED', out, fs.statSync(out).size);
   } catch (e) {
