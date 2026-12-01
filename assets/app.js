@@ -1618,7 +1618,24 @@ let gFilter = '全部';          // 列表页筛选状态，进详情再返回�
 let gQuery = '';               // 搜索词同理，否则返回后框空了但结果还是过滤过的
 let gDoneOpen = false;         // 「已学会」折叠区是否展开
 
-function grammarAll() { return DATA.grammar || []; }
+/* 语法的展示顺序：初级 → 中级 → 高级，同级按 id。
+   数据文件里是「第一批、第二批…」的追加顺序，新补的初级条目 id 排在最后，
+   直接按数组顺序渲染会让初学者的初级语法散落在末尾。这里统一排一次，
+   所有用到 grammarAll() 的地方（列表、前后导航、选卡、干扰项）口径一致。
+   排序是就地做的，用一次性标记避免每次调用都重排。 */
+const G_LEVEL_RANK = { '初级': 0, '中级': 1, '高级': 2 };
+function grammarAll() {
+  const a = DATA.grammar || [];
+  if (!a._sorted) {
+    a.sort((x, y) => {
+      const rx = G_LEVEL_RANK[x.level]; const ry = G_LEVEL_RANK[y.level];
+      const d = (rx === undefined ? 9 : rx) - (ry === undefined ? 9 : ry);
+      return d !== 0 ? d : (x.id < y.id ? -1 : x.id > y.id ? 1 : 0);
+    });
+    a._sorted = true;
+  }
+  return a;
+}
 
 /* ---------- 例句点词：词形反查 ----------
    韩语是黏着语，例句里出现的是 먹었어요，词库里只有 먹다。
@@ -1733,6 +1750,19 @@ function gItemHtml(g) {
     </div>`;
 }
 
+/* 「开始背诵」跟着当前筛选走：筛到某一级就只背那一级。
+   初级已经有 70 条，混着中级高级一起推，用户永远推不到自己想吃的那一段。 */
+function gStartLevel() {
+  return (gFilter === '初级' || gFilter === '中级' || gFilter === '高级') ? gFilter : null;
+}
+function gStartLabel(level) {
+  const due = gDue().filter(g => !level || g.level === level).length;
+  if (due) return '开始背诵 · 先复习 ' + due + ' 条';
+  const fresh = gFresh(level).length;
+  if (!fresh) return '这一档都学过了 · 再练一轮';
+  return '开始背诵 · 学新 ' + Math.min(fresh, G_NEW_BATCH) + ' 条';
+}
+
 function viewGrammar() {
   const all = grammarAll();
   if (!all.length) {
@@ -1769,10 +1799,11 @@ function viewGrammar() {
   return `
   <div class="g-start">
     <button class="btn btn-primary btn-block" data-gstart="mix">
-      ${due ? `开始背诵 · 先复习 ${due} 条` : `开始背诵 · 学新 ${Math.min(gFresh().length, G_NEW_BATCH)} 条`}
+      ${gStartLabel(gStartLevel())}
     </button>
     <div class="g-start-sub">
       未学 <b>${undone}</b> · 到期待复习 <b>${due}</b> · 已学过 <b>${doneList.length}</b>
+      <span id="g-lv-tip">${gStartLevel() ? `　·　当前只背 <b>${gStartLevel()}</b>` : ''}</span>
     </div>
   </div>
   <div class="g-intro">共 <b>${all.length}</b> 条语法，每条给到「接续 → 意思 → 例句 → 易错点」。</div>
@@ -1914,7 +1945,9 @@ function startGram(kind, level, list) {
     if (kind === 'review') {
       q = gDue();
     } else if (kind === 'mix') {
-      const d = gDue();
+      // 先复习到期的，没有到期的再学新的。
+      // level 来自列表页当前筛选：筛了「初级」就只背初级，别把中高级混进来。
+      const d = gDue().filter(g => !level || g.level === level);
       q = d.length ? d : gFresh(level).slice(0, G_NEW_BATCH);
     } else {
       q = gFresh(level).slice(0, G_NEW_BATCH);
@@ -1928,7 +1961,8 @@ function startGram(kind, level, list) {
   if (Ses.on) { Ses.on = false; }
   audioStop();
   Object.assign(GSes, {
-    on: true, kind, queue: q.map(g => g.id), i: 0, phase: '', cur: null,
+    on: true, kind, level: level || null, queue: q.map(g => g.id), i: 0,
+    phase: '', cur: null,
     quiz: null, rec: {}, quizOf: {}, stats: { right: 0, wrong: 0 }, stamp: 0
   });
   $('#study-wrap').style.display = 'flex';
@@ -2181,8 +2215,8 @@ function bindGram() {
       }
       if (a === 'next') { GSes.i++; gNext(); return; }
       if (a === 'more') {
-        const lv = null;
-        startGram('mix', lv);
+        // 沿用这一轮的等级：从「初级」进来的，再来一轮还是初级
+        startGram('mix', GSes.level);
       }
     };
   });
@@ -2471,6 +2505,12 @@ function bindView() {
         document.querySelectorAll('[data-gf]')
           .forEach(x => x.classList.toggle('on', x.dataset.gf === gFilter));
         applyG();
+        // 「开始背诵」要跟着筛选换口径：筛到初级就只背初级。
+        // 列表是就地过滤 DOM（不重渲染，免得输入框失焦），所以按钮得手动同步一次。
+        const sb = document.querySelector('[data-gstart]');
+        if (sb) sb.textContent = gStartLabel(gStartLevel());
+        const tip = document.getElementById('g-lv-tip');
+        if (tip) tip.innerHTML = gStartLevel() ? `　·　当前只背 <b>${gStartLevel()}</b>` : '';
       });
     });
     applyG();          // 从详情页返回时把之前的筛选状态还原
@@ -2497,9 +2537,9 @@ function bindView() {
       if (one.length) startGram('single', null, one);
     };
   }
-  // 语法列表：开始背诵
+  // 语法列表：开始背诵（带上当前筛选的等级）
   document.querySelectorAll('[data-gstart]').forEach(b => {
-    b.onclick = () => startGram(b.dataset.gstart || 'mix');
+    b.onclick = () => startGram(b.dataset.gstart || 'mix', gStartLevel());
   });
   document.querySelectorAll('[data-act]').forEach(b => {
     b.onclick = () => {

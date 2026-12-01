@@ -666,7 +666,8 @@ add("-더라도", "中级", "让步", "词干 + 더라도",
 # 第二批：中级补缺 + 高级整档 / 第三批：初级高频缺口 + cmp 补全
 # 都是独立文件，只用 add() 接口，不碰 id 生成逻辑
 # ---------------------------------------------------------------------------
-for _fname, _ns in (("grammar_batch2.py", "_batch2"), ("grammar_batch3.py", "_batch3")):
+for _fname, _ns in (("grammar_batch2.py", "_batch2"), ("grammar_batch3.py", "_batch3"),
+                    ("grammar_batch4.py", "_batch4")):
     _fp = Path(__file__).resolve().parent / _fname
     if _fp.exists():
         exec(compile(_fp.read_text(encoding="utf-8"), str(_fp), "exec"),
