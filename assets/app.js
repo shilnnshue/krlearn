@@ -42,6 +42,10 @@ const DEFAULTS = {
   progress: {}, log: {}, notes: {}, sentStar: {}, customDecks: [],
   // 语法「已学会」：{ gid: 时间戳 }。学过的默认从列表里折叠起来，避免每次重头翻。
   grammarDone: {},
+  // 语法的抽认卡进度：{ gid: 与单词同结构的 FSRS 卡片 }。
+  // 和 grammarDone 分开：grammarDone 是「我认了，别再烦我」的人工标记，
+  // gprog 是背诵模式自己算出来的复习排期。两者任一成立都算「学过」。
+  gprog: {},
   meta: { updatedAt: 0 }        // 云同步用：谁的时间戳新谁说了算
 };
 let DB = JSON.parse(JSON.stringify(DEFAULTS));
@@ -53,7 +57,7 @@ function load() {
       const o = JSON.parse(raw);
       DB = Object.assign({}, DEFAULTS, o);
       DB.settings = Object.assign({}, DEFAULTS.settings, o.settings || {});
-      ['progress', 'log', 'notes', 'sentStar', 'grammarDone'].forEach(k => { DB[k] = o[k] || {}; });
+      ['progress', 'log', 'notes', 'sentStar', 'grammarDone', 'gprog'].forEach(k => { DB[k] = o[k] || {}; });
       DB.customDecks = o.customDecks || [];
     }
   } catch (e) { console.warn('load failed', e); }
@@ -514,6 +518,8 @@ function viewHome() {
   const due = dueWords().length;
   const nr = newRemain();
   const freshTotal = freshWords().length;
+  const gAll = DATA.grammar || [];
+  const gLearned = gAll.filter(g => gSeen(g)).length;
 
   return `
   <div class="hero">
@@ -547,7 +553,7 @@ function viewHome() {
   <div class="sec-title">常用</div>
   <div class="card">
     <div class="row click" data-go="alpha"><div class="r-main"><div class="r-title">字母与发音</div><div class="r-sub">谚文 40 字母 · 音节构建器</div></div>${ICON.chev}</div>
-    <div class="row click" data-go="grammar"><div class="r-main"><div class="r-title">语法</div><div class="r-sub">接续 · 意思 · 例句 · 易错点</div></div><div class="r-val">${(DATA.grammar || []).length || ''}</div>${ICON.chev}</div>
+    <div class="row click" data-go="grammar"><div class="r-main"><div class="r-title">语法</div><div class="r-sub">接续 · 意思 · 例句 · 背诵测验</div></div><div class="r-val">${gAll.length ? gLearned + '/' + gAll.length : ''}</div>${ICON.chev}</div>
     <div class="row click" data-go="list/starred"><div class="r-main"><div class="r-title">生词本</div><div class="r-sub">收藏的重点词</div></div><div class="r-val">${Object.keys(DB.progress).filter(k => DB.progress[k].starred).length || ''}</div>${ICON.chev}</div>
     <div class="row click" data-go="stats"><div class="r-main"><div class="r-title">数据统计</div><div class="r-sub">学习量 · 连续天数</div></div>${ICON.chev}</div>
   </div>
@@ -588,6 +594,7 @@ const Ses = {
 };
 
 function startSession(kind) {
+  if (typeof GSes !== 'undefined' && GSes.on) GSes.on = false;   // 别两层会话叠在一起
   const mode = DB.settings.mode;
   let q = [];
   if (kind === 'new') q = freshWords().slice(0, newRemain());
@@ -1737,28 +1744,38 @@ function viewGrammar() {
   all.forEach(g => { cnt[g.level] = (cnt[g.level] || 0) + 1; });
 
   // 「未学」是筛选条件而不是级别，单独放在最前面，因为这是日常最常用的视图
-  const undone = all.filter(g => !gIsDone(g.id)).length;
+  // 口径：背诵模式里练过的、手动标过已学会的，都算「学过」，不再出现在主列表
+  const doneList = all.filter(g => gSeen(g));
+  const mainList = all.filter(g => !gSeen(g));
+  const undone = mainList.length;
   cnt['未学'] = undone;
+  const due = gDue().length;
 
   const chips = ['全部', '未学', '初级', '中级', '高级'].filter(k => cnt[k])
     .map(k => `<button class="chip ${gFilter === k ? 'on' : ''}" data-gf="${k}">`
       + `${k}<span>${cnt[k]}</span></button>`).join('');
 
-  // 已学会的不进主列表，折叠到下面一行里，默认收起
-  const doneList = all.filter(g => gIsDone(g.id));
-  const mainList = all.filter(g => !gIsDone(g.id));
+  // 学过的收进折叠区，默认收起
   const list = mainList.map(gItemHtml).join('');
   const fold = doneList.length ? `
     <div class="g-fold" id="g-fold">
       <button class="g-fold-btn" data-gfold="1">
-        <span>✓ 已学会 ${doneList.length} 条</span>
+        <span>✓ 已学过 ${doneList.length} 条</span>
         <span class="g-fold-ar">${gDoneOpen ? '收起' : '展开'}</span>
       </button>
       ${gDoneOpen ? `<div class="g-list g-list-done">${doneList.map(gItemHtml).join('')}</div>` : ''}
     </div>` : '';
 
   return `
-  <div class="g-intro">共 <b>${all.length}</b> 条语法，每条给到「接续 → 意思 → 例句 → 易错点」。${doneList.length ? `已学会 <b>${doneList.length}</b> 条。` : ''}</div>
+  <div class="g-start">
+    <button class="btn btn-primary btn-block" data-gstart="mix">
+      ${due ? `开始背诵 · 先复习 ${due} 条` : `开始背诵 · 学新 ${Math.min(gFresh().length, G_NEW_BATCH)} 条`}
+    </button>
+    <div class="g-start-sub">
+      未学 <b>${undone}</b> · 到期待复习 <b>${due}</b> · 已学过 <b>${doneList.length}</b>
+    </div>
+  </div>
+  <div class="g-intro">共 <b>${all.length}</b> 条语法，每条给到「接续 → 意思 → 例句 → 易错点」。</div>
   <div class="g-filters">${chips}</div>
   <input class="g-search" id="g-search" placeholder="搜语法或意思，例如 고 싶다、想要"
          value="${esc(gQuery)}" autocomplete="off" spellcheck="false">
@@ -1784,9 +1801,12 @@ function viewGrammarDetail(id) {
     <div class="g-form-xl">${esc(g.form)}</div>
     <div class="g-meta"><span class="g-lv">${g.level}</span><span class="g-cat">${esc(g.cat)}</span></div>
     <div class="g-mean-xl">${esc(g.meaning)}</div>
-    <button class="g-learn ${done ? 'on' : ''}" data-gdone="${g.id}">
-      ${done ? '✓ 已学会' : '标记为已学会'}
-    </button>
+    <div class="g-head-btns">
+      <button class="g-learn ${done ? 'on' : ''}" data-gdone="${g.id}">
+        ${done ? '✓ 已学会' : '标记为已学会'}
+      </button>
+      <button class="g-learn g-test" data-gtest="${g.id}">测一测这条</button>
+    </div>
   </div>
 
   <div class="card g-card">
@@ -1821,6 +1841,359 @@ function viewGrammarDetail(id) {
     ${next ? `<button class="btn btn-ghost" data-go="grammar/${next.id}">${esc(next.form)} ›</button>` : '<span></span>'}
   </div>`;
 }
+
+/* ==================== 语法背诵 ==================== */
+/* 和单词共用 #study-wrap 这套外壳、共用 FSRS 参数，但考的是不同的东西：
+   单词考「形 ↔ 义」，语法考「这条规则长什么样 / 什么意思 / 接在哪」。
+   三种题型全部由现有字段直接派生，不需要给例句标位置（标位置最容易出错）：
+     f2m  看语法形式 → 选意思
+     m2f  看意思     → 选语法形式
+     f2a  看语法形式 → 选接续
+   干扰项优先取同等级，难度才可比。 */
+
+const G_NEW_BATCH = 20;        // 一次最多推进多少条新语法
+
+const GSes = {
+  on: false, queue: [], i: 0, phase: '', cur: null, quiz: null,
+  rec: {}, quizOf: {}, stats: null, kind: '', stamp: 0
+};
+
+function gProgOf(gid) { return (DB.gprog && DB.gprog[gid]) || null; }
+
+function gGrade(gid, rating) {
+  const p = gProgOf(gid) || emptyProg();
+  const card = {
+    due: new Date(p.due), stability: p.stability, difficulty: p.difficulty,
+    elapsed_days: p.elapsed_days, scheduled_days: p.scheduled_days,
+    reps: p.reps, lapses: p.lapses, state: p.state,
+    last_review: p.last_review ? new Date(p.last_review) : undefined
+  };
+  let rec;
+  try { rec = F.repeat(card, new Date())[rating]; }
+  catch (e) { console.warn('srs err', e); rec = null; }
+  const c = rec ? rec.card : card;
+  const np = Object.assign({}, p, {
+    due: c.due.getTime(), stability: c.stability, difficulty: c.difficulty,
+    elapsed_days: c.elapsed_days, scheduled_days: c.scheduled_days,
+    reps: c.reps, lapses: c.lapses, state: c.state, last_review: Date.now()
+  });
+  np.wrong = rating === R.Again ? (np.wrong || 0) + 1 : Math.max(0, (np.wrong || 0) - 1);
+  DB.gprog = DB.gprog || {};
+  DB.gprog[gid] = np;
+  return np;
+}
+
+/* 「学过」= 手动标记已学会，或者背诵模式里碰过这张卡。
+   列表折叠、选新卡都按这个口径，两套标记不会打架。 */
+function gSeen(g) {
+  return !!(gIsDone(g.id) || gProgOf(g.id));
+}
+function gDue() {
+  const now = Date.now();
+  return grammarAll().filter(g => {
+    const p = gProgOf(g.id);
+    return p && !p.mastered && p.state !== ST.New && p.due <= now;
+  }).sort((a, b) => gProgOf(a.id).due - gProgOf(b.id).due);
+}
+function gFresh(level) {
+  return grammarAll().filter(g => !gSeen(g) && (!level || g.level === level));
+}
+function gNextText(gid) {
+  const p = gProgOf(gid);
+  if (!p) return '';
+  const d = p.due - Date.now();
+  if (d <= 0) return '现在';
+  const day = Math.round(d / 86400000 * 10) / 10;
+  if (day < 1) return Math.max(1, Math.round(d / 3600000)) + ' 小时后';
+  return Math.round(day) + ' 天后';
+}
+
+function startGram(kind, level, list) {
+  let q = list || [];
+  if (!list) {
+    if (kind === 'review') {
+      q = gDue();
+    } else if (kind === 'mix') {
+      const d = gDue();
+      q = d.length ? d : gFresh(level).slice(0, G_NEW_BATCH);
+    } else {
+      q = gFresh(level).slice(0, G_NEW_BATCH);
+    }
+  }
+  if (!q.length) {
+    toast(kind === 'review' ? '语法暂时没有到期的' : '这个范围里的语法都学过了');
+    return;
+  }
+  // 单词会话和语法会话共用一层外壳，开一个必须收另一个
+  if (Ses.on) { Ses.on = false; }
+  audioStop();
+  Object.assign(GSes, {
+    on: true, kind, queue: q.map(g => g.id), i: 0, phase: '', cur: null,
+    quiz: null, rec: {}, quizOf: {}, stats: { right: 0, wrong: 0 }, stamp: 0
+  });
+  $('#study-wrap').style.display = 'flex';
+  gNext();
+}
+
+function gEnd() {
+  audioStop();
+  GSes.on = false;
+  $('#study-wrap').style.display = 'none';
+  $('#study-wrap').innerHTML = '';
+  const s = GSes.stats;
+  toast(s ? ('本次 ' + (s.right + s.wrong) + ' 题　正确 ' + s.right) : '已结束');
+  render();
+}
+
+function gNext() {
+  if (GSes.i >= GSes.queue.length) return gSummary();
+  GSes.stamp++;
+  GSes.cur = grammarAll().find(g => g.id === GSes.queue[GSes.i]) || null;
+  if (!GSes.cur) { GSes.i++; return gNext(); }
+  GSes.quiz = null;
+  const p = gProgOf(GSes.cur.id);
+  const isNew = !p || p.state === ST.New;
+  // 新语法先看讲解再做题；复习过的直接上来就考。
+  // single 是详情页的「测一测这条」，讲解刚在页面上看过，直接出题。
+  GSes.phase = (isNew && GSes.kind !== 'test' && GSes.kind !== 'single') ? 'front' : 'quiz';
+  if (GSes.phase === 'quiz') {
+    GSes.quiz = gBuildQuiz(GSes.cur);
+    GSes.quizOf[GSes.i] = GSes.quiz;
+  }
+  renderGram();
+}
+
+function gDistract(g, n) {
+  const pool = grammarAll().filter(x => x.id !== g.id);
+  const out = shuffle(pool.filter(x => x.level === g.level)).slice(0, n);
+  if (out.length < n) {
+    const rest = shuffle(pool.filter(x => !out.some(o => o.id === x.id)));
+    out.push(...rest.slice(0, n - out.length));
+  }
+  return out;
+}
+
+function gBuildQuiz(g) {
+  const others = gDistract(g, 3);
+  if (others.length < 3) return null;
+  const type = pick(['f2m', 'm2f', 'f2a']);
+  return { type, g, opts: shuffle([g].concat(others)), answerId: g.id };
+}
+
+function gOptText(q, o) {
+  if (q.type === 'f2m') return o.meaning;
+  if (q.type === 'm2f') return o.form;
+  return o.attach;
+}
+
+function renderGram() {
+  audioStop();
+  const box = $('#study-wrap');
+  const total = GSes.queue.length;
+  const pct = total ? Math.round(GSes.i / total * 100) : 0;
+  const idx = GSes.phase === 'result' ? total : GSes.i + 1;   // 结算页别显示 2 / 1
+  const top = `
+  <div class="study-top">
+    <button class="tb-btn" data-g="close">${ICON.close}</button>
+    <div class="prog"><div class="bar"><i style="width:${pct}%"></i></div></div>
+    <span class="g-lv" style="flex-shrink:0">语法</span>
+    <div style="font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums;flex-shrink:0">${idx} / ${total}</div>
+  </div>`;
+
+  let body = '';
+  const g = GSes.cur;
+  if (!g) body = '<div class="study-body"><div class="empty">没有可学的语法</div></div>';
+  else if (GSes.phase === 'front') body = gFrontHtml(g);
+  else if (GSes.phase === 'back') body = gBackHtml(g);
+  else if (GSes.phase === 'quiz') body = gQuizHtml();
+  else if (GSes.phase === 'result') body = gResultHtml();
+
+  box.innerHTML = top + body;
+  bindGram();
+}
+
+function gFrontHtml(g) {
+  return `
+  <div class="study-body center">
+    <div class="flashcard gfc" data-gflip="1">
+      <div class="gfc-form kr">${esc(g.form)}</div>
+      <div class="gfc-ask">它接什么？什么意思？</div>
+      <div class="tap-hint">轻点翻面看讲解</div>
+    </div>
+    <div class="study-actions">
+      <button class="btn btn-primary btn-block" data-g="flip">看讲解</button>
+    </div>
+  </div>`;
+}
+
+function gBackHtml(g) {
+  return `
+  <div class="study-body" style="justify-content:flex-start">
+    <div class="grev">
+      <div class="grev-form kr">${esc(g.form)}</div>
+      <div class="grev-meta"><span class="g-lv">${g.level}</span><span class="g-cat">${esc(g.cat)}</span>
+        <span class="grev-mean">${esc(g.meaning)}</span></div>
+      <div class="grev-row"><b>接续</b><span>${esc(g.attach)}</span></div>
+      <div class="grev-row"><b>怎么用</b><span>${esc(g.desc)}</span></div>
+      <div class="grev-exs">
+        ${g.ex.map((e, i) => `
+        <div class="grev-ex" data-play="${esc(URLS.gex(g.id, i + 1))}">
+          <div style="flex:1">
+            <div class="grev-ko kr">${exSentenceHtml(e.kr)}</div>
+            <div class="grev-zh">${esc(e.zh)}</div>
+          </div>
+          ${spk(URLS.gex(g.id, i + 1), 26, null, e.kr)}
+        </div>`).join('')}
+      </div>
+      ${g.note ? `<div class="grev-row grev-warn"><b>易错</b><span>${esc(g.note)}</span></div>` : ''}
+      ${g.cmp ? `<div class="grev-row grev-cmp"><b>别混</b><span>${esc(g.cmp)}</span></div>` : ''}
+    </div>
+    <div class="study-actions g2">
+      <button class="btn btn-ghost" data-g="again">还没记住</button>
+      <button class="btn btn-primary" data-g="known">记住了，测一下</button>
+    </div>
+  </div>`;
+}
+
+function gQuizHtml() {
+  const q = GSes.quiz;
+  if (!q) return '<div class="study-body"><div class="empty">题目生成失败</div></div>';
+  const g = q.g;
+  let stem = '';
+  if (q.type === 'f2m') {
+    stem = `<div class="q-tag">看语法，选意思</div>
+      <div class="big kr g-form-lg">${esc(g.form)}</div>`;
+  } else if (q.type === 'm2f') {
+    stem = `<div class="q-tag">看意思，选语法</div>
+      <div class="big" style="font-size:23px">${esc(g.meaning)}</div>
+      <div class="g-quiz-cat">${esc(g.cat)}</div>`;
+  } else {
+    stem = `<div class="q-tag">看语法，选接续</div>
+      <div class="big kr g-form-lg">${esc(g.form)}</div>`;
+  }
+  const opts = q.opts.map((o, i) => {
+    const txt = gOptText(q, o);
+    const kr = q.type === 'm2f' ? ' kr' : '';
+    return `<button class="opt" data-gopt="${esc(o.id)}">
+      <span class="idx">${'ABCD'[i]}</span>
+      <span class="txt${kr}"${q.type === 'm2f' ? ' style="font-size:18px"' : ' style="font-size:14.5px"'}>${esc(txt)}</span>
+    </button>`;
+  }).join('');
+  return `
+  <div class="study-body center">
+    <div class="q-stem">${stem}</div>
+    <div class="opts" data-qt="g">${opts}</div>
+    <div id="fb-slot"></div>
+  </div>`;
+}
+
+function gPick(btn) {
+  if (btn.classList.contains('locked') || !GSes.quiz) return;
+  const q = GSes.quiz, g = q.g;
+  const wrap = btn.parentElement;
+  const opts = Array.prototype.slice.call(wrap.querySelectorAll('.opt'));
+  opts.forEach(o => {
+    o.classList.add('locked');
+    if (o.dataset.gopt === q.answerId) o.classList.add('right');
+  });
+  const correct = btn.dataset.gopt === q.answerId;
+  if (!correct) btn.classList.add('wrong');
+  opts.forEach(o => { if (!o.classList.contains('right') && !o.classList.contains('wrong')) o.classList.add('dim'); });
+
+  GSes.rec[GSes.i] = { quiz: q, correct, picked: btn.dataset.gopt };
+  if (correct) GSes.stats.right++; else GSes.stats.wrong++;
+  const before = gProgOf(g.id);
+  const isFirst = !before || before.state === ST.New;
+  gGrade(g.id, correct ? R.Good : R.Again);
+  bumpLog(isFirst ? 'new' : 'review');
+
+  const slot = $('#fb-slot');
+  if (slot) {
+    const nextTxt = GSes.i >= GSes.queue.length - 1 ? '看结果 →' : '下一题 →';
+    slot.innerHTML = `
+      <div class="feedback ${correct ? 'good' : 'bad'}">
+        <div class="fb-line">${correct ? '✓ 正确' : '✕ 答错了'}</div>
+        <div class="fb-detail kr">${esc(g.form)}　·　${esc(g.meaning)}</div>
+        <div class="fb-detail">接续：${esc(g.attach)}</div>
+        ${correct ? `<div class="fb-detail">下次复习：${esc(gNextText(g.id))}</div>` : ''}
+      </div>
+      <button class="btn btn-primary btn-block" style="margin-top:12px" data-g="next">${nextTxt}</button>`;
+    const nb = slot.querySelector('[data-g="next"]');
+    if (nb) nb.onclick = () => { GSes.i++; gNext(); };
+  }
+  void isFirst;
+}
+
+function gResultHtml() {
+  const s = GSes.stats;
+  const total = s.right + s.wrong;
+  const pct = total ? Math.round(s.right / total * 100) : 0;
+  const rest = gFresh().length;
+  const due = gDue().length;
+  return `
+  <div class="study-body" style="justify-content:center;justify-content:safe center;text-align:center">
+    <div style="font-size:54px;font-weight:650;letter-spacing:-.03em;color:var(--accent)">${pct}%</div>
+    <div style="color:var(--muted);font-size:13.5px;letter-spacing:.08em;margin-top:6px">正确率</div>
+    <div class="stat-grid" style="margin-top:30px">
+      <div class="sg card"><div class="n">${total}</div><div class="l">本次题数</div></div>
+      <div class="sg card"><div class="n" style="color:var(--ok)">${s.right}</div><div class="l">答对</div></div>
+      <div class="sg card"><div class="n" style="color:var(--warn)">${s.wrong}</div><div class="l">答错</div></div>
+    </div>
+    <div style="color:var(--muted);font-size:13px;margin-top:22px;line-height:1.9">
+      还剩 <b>${rest}</b> 条没学 · <b>${due}</b> 条到期待复习
+    </div>
+    <div class="study-actions g2" style="margin-top:26px">
+      <button class="btn btn-ghost" data-g="close">返回列表</button>
+      <button class="btn btn-primary" data-g="more"${rest + due ? '' : ' disabled style="opacity:.45"'}>再来一轮</button>
+    </div>
+  </div>`;
+}
+
+function gSummary() {
+  GSes.phase = 'result';
+  renderGram();
+}
+
+function bindGram() {
+  const box = $('#study-wrap');
+  box.querySelectorAll('[data-g]').forEach(b => {
+    b.onclick = () => {
+      const a = b.dataset.g;
+      if (a === 'close') return gEnd();
+      if (a === 'flip') { GSes.phase = 'back'; renderGram(); return; }
+      if (a === 'again') {
+        // 「还没记住」：判一次 Again，直接进下一题，不再考
+        gGrade(GSes.cur.id, R.Again);
+        GSes.stats.wrong++;
+        GSes.rec[GSes.i] = { quiz: null, correct: false, picked: null };
+        GSes.i++; gNext(); return;
+      }
+      if (a === 'known') {
+        GSes.quiz = gBuildQuiz(GSes.cur);
+        GSes.quizOf[GSes.i] = GSes.quiz;
+        GSes.phase = GSes.quiz ? 'quiz' : 'back';
+        if (!GSes.quiz) { GSes.i++; gNext(); return; }
+        renderGram(); return;
+      }
+      if (a === 'next') { GSes.i++; gNext(); return; }
+      if (a === 'more') {
+        const lv = null;
+        startGram('mix', lv);
+      }
+    };
+  });
+  box.querySelectorAll('[data-gopt]').forEach(b => { b.onclick = () => gPick(b); });
+
+  // 正面单击翻面（和单词卡一致的手感）
+  const card = box.querySelector('[data-gflip]');
+  if (card) {
+    card.addEventListener('click', e => {
+      if (e.target.closest('[data-play]')) return;
+      GSes.phase = 'back'; renderGram();
+    });
+  }
+}
+
 
 /* ==================== 统计 ==================== */
 function viewStats() {
@@ -2098,6 +2471,18 @@ function bindView() {
       window.scrollTo(0, 0);
     };
   }
+  // 详情页：单条测验
+  const gt = document.querySelector('[data-gtest]');
+  if (gt) {
+    gt.onclick = () => {
+      const one = grammarAll().filter(x => x.id === gt.dataset.gtest);
+      if (one.length) startGram('single', null, one);
+    };
+  }
+  // 语法列表：开始背诵
+  document.querySelectorAll('[data-gstart]').forEach(b => {
+    b.onclick = () => startGram(b.dataset.gstart || 'mix');
+  });
   document.querySelectorAll('[data-act]').forEach(b => {
     b.onclick = () => {
       const a = b.dataset.act;
