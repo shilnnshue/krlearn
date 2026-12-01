@@ -658,18 +658,21 @@ input { font-family: inherit; font-size: inherit; }
   font-size: 11px; color: var(--muted); font-weight: 400;
   letter-spacing: 0; margin-left: 8px;
 }
-/* .ex-ko 是详情页例句，.grev-ko 是背诵讲解卡里的例句，点词样式共用 */
-.ex-ko .kw, .grev-ko .kw {
+/* 点词样式在所有例句里共用：
+   .ex-ko   词条 / 语法详情页的例句
+   .grev-ko 语法背诵讲解卡里的例句
+   .sent-box .ko 背单词翻面后的例句 */
+.ex-ko .kw, .grev-ko .kw, .sent-box .ko .kw {
   font-weight: inherit; color: inherit; cursor: pointer;
   border-bottom: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent);
   padding-bottom: .5px;
   -webkit-tap-highlight-color: transparent;
   transition: color .12s, border-color .12s;
 }
-.ex-ko .kw:hover, .grev-ko .kw:hover { color: var(--accent); border-bottom-color: var(--accent); }
-.ex-ko .kw:active, .grev-ko .kw:active { background: var(--accent-soft); }
+.ex-ko .kw:hover, .grev-ko .kw:hover, .sent-box .ko .kw:hover { color: var(--accent); border-bottom-color: var(--accent); }
+.ex-ko .kw:active, .grev-ko .kw:active, .sent-box .ko .kw:active { background: var(--accent-soft); }
 /* 正在查看的那个词：底色实心，一眼能对上浮层说的是哪个词 */
-.ex-ko .kw.on, .grev-ko .kw.on {
+.ex-ko .kw.on, .grev-ko .kw.on, .sent-box .ko .kw.on {
   color: var(--accent-ink); background: var(--accent);
   border-bottom-color: transparent; border-radius: 3px;
   padding: 0 2px; margin: 0 -2px;

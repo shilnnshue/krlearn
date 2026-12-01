@@ -29,7 +29,7 @@ run_node() {   # $1=脚本  $2=回显行数
   [ "$rc" = "0" ] || FAIL=1
 }
 
-line "== 1/8 数据自检（结构 + 音频文件 + 指纹 + 语法 + 点词表）=="
+line "== 1/9 数据自检（结构 + 音频文件 + 指纹 + 语法 + 点词表）=="
 if "$PY" tools/check_data.py; then :; else FAIL=1; fi
 # 语法例句点词用的词形表：覆盖率 / 切完拼回一字不差 / 体积
 out=$("$PY" tools/check_lex.py 2>&1); rc=$?
@@ -41,7 +41,7 @@ SERVED=0
 # 注意：Windows 版 curl 写 /dev/null 会报 rc=23（Write error），必须让 shell 重定向
 if curl -sf --noproxy '*' -m 3 "$BASE" > /dev/null 2>&1; then SERVED=1; fi
 
-line "== 2/8 视图回归（node + jsdom，不依赖浏览器）=="
+line "== 2/9 视图回归（node + jsdom，不依赖浏览器）=="
 if [ "$SERVED" = "1" ]; then
   run_node tools/jsdom_check.js 30
 else
@@ -50,19 +50,22 @@ else
   FAIL=1
 fi
 
-line "== 3/8 语法栏目交互（筛选 / 搜索 / 详情 / 音频 / 返回保持状态）=="
+line "== 3/9 语法栏目交互（筛选 / 搜索 / 详情 / 音频 / 返回保持状态）=="
 if [ "$SERVED" = "1" ]; then run_node tools/check_grammar.js 14; else echo "跳过（服务未启动）"; FAIL=1; fi
 
-line "== 4/8 语法背诵（入口 / 讲解卡 / 测验 / 反馈 / 进度落盘 / 单条测）=="
+line "== 4/9 语法背诵（入口 / 讲解卡 / 测验 / 反馈 / 进度落盘 / 单条测）=="
 if [ "$SERVED" = "1" ]; then run_node tools/check_gstudy.js 16; else echo "跳过（服务未启动）"; FAIL=1; fi
 
-line "== 5/8 赞赏页（收款码缺失时的降级）=="
+line "== 5/9 例句点词（单词例句点开查词 / 拼回不吞字 / 不误触朗读）=="
+if [ "$SERVED" = "1" ]; then run_node tools/check_kw.js 16; else echo "跳过（服务未启动）"; FAIL=1; fi
+
+line "== 6/9 赞赏页（收款码缺失时的降级）=="
 if [ "$SERVED" = "1" ]; then run_node tools/check_pay.js 12; else echo "跳过（服务未启动）"; FAIL=1; fi
 
-line "== 6/8 朗读兜底（缺音频才念 / 被拦不念 / 关掉不念 / 有音频不念）=="
+line "== 7/9 朗读兜底（缺音频才念 / 被拦不念 / 关掉不念 / 有音频不念）=="
 if [ "$SERVED" = "1" ]; then run_node tools/check_tts.js 26; else echo "跳过（服务未启动）"; FAIL=1; fi
 
-line "== 7/8 多设备布局（手机 / iPad / 桌面 · 触控目标 · 左右滑动）=="
+line "== 8/9 多设备布局（手机 / iPad / 桌面 · 触控目标 · 左右滑动）=="
 # 这一段自己 spawn 无头 Chrome，不依赖已开的浏览器；截图落在 shots/resp-*.png
 if [ "$SERVED" = "1" ]; then
   out=$("$NODE" tools/check_layout.js 2>&1); rc=$?
@@ -73,7 +76,7 @@ else
 fi
 
 if [ "$QUICK" = "0" ]; then
-  line "== 8/8 音频体检（只报告，不修）=="
+  line "== 9/9 音频体检（只报告，不修）=="
   # --stale 按 mtime 找「数据改过、音频没跟上」的条目；数量为 0 就是全齐
   out=$(KR_CONC=8 "$PY" tools/audit_audio.py --stale --dry 2>&1); rc=$?
   printf '%s\n' "$out" | tail -6

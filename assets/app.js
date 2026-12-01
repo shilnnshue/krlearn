@@ -829,7 +829,7 @@ function renderStudy() {
           <div class="sent-box" id="sb${ei}" data-play="${esc(URLS.sent(w.id, ei + 1))}">
             <div style="display:flex;gap:10px;align-items:flex-start">
               <div style="flex:1">
-                <div class="ko kr">${esc(e.ko)}</div>
+                <div class="ko kr">${exSentenceHtml(e.ko)}</div>
                 <div class="zh">${esc(e.zh)}</div>
               </div>
               ${spk(URLS.sent(w.id, ei + 1), 30, null, e.ko)}
@@ -1483,7 +1483,7 @@ function viewEntry(id) {
     <div class="ex-item" data-play="${esc(URLS.sent(id, i + 1))}">
       <div class="ex-top">
         <div style="flex:1">
-          <div class="ex-ko kr">${esc(e.ko)}</div>
+          <div class="ex-ko kr">${exSentenceHtml(e.ko)}</div>
           <div class="ex-zh">${esc(e.zh)}</div>
         </div>
         <span class="ex-lv ${e.level === 1 ? 'l1' : ''}">${['', '初', '中', '高'][e.level || 1]}</span>
@@ -2118,8 +2118,12 @@ function gPick(btn) {
         ${correct ? `<div class="fb-detail">下次复习：${esc(gNextText(g.id))}</div>` : ''}
       </div>
       <button class="btn btn-primary btn-block" style="margin-top:12px" data-g="next">${nextTxt}</button>`;
+    // 反馈卡比选项高，小屏上「下一题」会被挤到可视区外。滚一下让它露出来，
+    // 用户不用自己先划一下再找按钮（多数「点不动」其实点的是露头的一半）。
     const nb = slot.querySelector('[data-g="next"]');
-    if (nb) nb.onclick = () => { GSes.i++; gNext(); };
+    if (nb) requestAnimationFrame(() => {
+      try { nb.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {}
+    });
   }
   void isFirst;
 }
@@ -2193,6 +2197,20 @@ function bindGram() {
     });
   }
 }
+
+/* 「下一题 / 看结果」用事件委托兜底。
+   这枚按钮是答完题才动态塞进 #fb-slot 的，只挂 onclick 的话，任何一次 DOM 重建
+   都会让它变成一个点不动的死按钮 —— 而它恰恰是流程里最关键的下一步。
+   委托在捕获阶段接住，disabled 防连点跳题。 */
+document.addEventListener('click', e => {
+  const nb = e.target && e.target.closest ? e.target.closest('#fb-slot [data-g="next"]') : null;
+  if (!nb || nb.disabled || !GSes.on) return;
+  e.preventDefault();
+  e.stopPropagation();
+  nb.disabled = true;                       // 连点两下不该跳两题
+  GSes.i++;
+  gNext();
+}, true);
 
 
 /* ==================== 统计 ==================== */
@@ -2750,6 +2768,14 @@ document.addEventListener('touchstart', e => {
   const acts = study ? studySwipeActs() : null;
   if (study && !acts) { G = null; return; }
   if (!study && swipeIgnored(t)) { G = null; return; }
+  // 起点在按钮 / 选项 / 点词这类「按一下就该有反应」的东西上，不接管横向手势。
+  // 原因：手势一旦接管就会 preventDefault，被拦掉的那次触摸就不会再合成 click。
+  //   ① 学习页的按钮决定流程（下一题 / 认识 / 显示释义），点空一次用户就以为卡死了，
+  //      而想滑动的人改在题干、卡片上滑完全不影响 —— 所以学习页的按钮一律让给点击。
+  //   ② .kw（例句里可点的词）目标本来就小，稍微一抖就被判成滑动，点词会没反应。
+  // 至于首页、栏目页那些按钮：它们被吞顶多再点一次，裁决不会卡死流程，保留滑动优先。
+  if (t.closest('.kw')) { G = null; return; }
+  if (study && t.closest('button, a, input, textarea, select, [data-play]')) { G = null; return; }
   G = {
     x: p.clientX, y: p.clientY, t0: Date.now(), dx: 0, dy: 0, axis: '',
     study, acts, target: null, moved: false,
@@ -2808,15 +2834,19 @@ document.addEventListener('touchend', () => {
   const dt = Math.max(1, Date.now() - g.t0);
   const dx = g.dx;
   const far = Math.abs(dx) > SW_DIST || (Math.abs(dx) > 26 && Math.abs(dx) / dt > SW_VEL);
-  if (g.moved) { swallowClick = 1; swallowUntil = Date.now() + 400; }
 
   if (g.study) {
     if (g.card) swipeReset(g.card);
+    // 没滑够距离 = 那一下本来就不是翻页，是手抖。
+    // 这时候绝不能吞点击，否则用户「滑了一下没翻页，紧接着点下一题」就会点空。
     if (!far || !g.acts) return;
+    swallowClick = 1; swallowUntil = Date.now() + 400;
     const act = dx < 0 ? g.acts.l : g.acts.r;
     if (act) setTimeout(act, 60);      // 等卡片归位一下再切，不然动作和回弹打架
     return;
   }
+
+  if (g.moved) { swallowClick = 1; swallowUntil = Date.now() + 400; }
 
   if (far && g.target) {
     const v = $('#view');

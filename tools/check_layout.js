@@ -283,7 +283,16 @@ async function shot(cdp, name) {
           };
         })()`);
         if (q1 && q1.opts > 0) {
-          const Y = Math.round(v.h * 0.4);
+          // 滑动起点必须在题干区（非按钮）。2026-12-01 起「从按钮上起手」不再接管横向手势，
+          // 否则手指按按钮时抖十几像素会被判成滑动，preventDefault 顺手吃掉 click，
+          // 表现就是「下一题点不动」。选项占了大半屏，所以这里显式取 .q-stem 的纵坐标。
+          const stemPt = await ev(cdp, `(() => {
+            const s = document.querySelector('#study-wrap .q-stem');
+            if (!s) return null;
+            const r = s.getBoundingClientRect();
+            return { y: Math.round(r.top + r.height / 2) };
+          })()`);
+          const Y = stemPt ? stemPt.y : Math.round(v.h * 0.14);
           ok(q1.skip, '答题页有「跳过」入口（桌面上也能用）', q1.skip ? '' : '没找到 .quiz-skip');
           await shot(cdp, 'resp-' + v.name + '-quiz');
 
