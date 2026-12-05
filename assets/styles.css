@@ -676,6 +676,19 @@ input { font-family: inherit; font-size: inherit; }
 .g-wrong-item .m { font-size: 12.5px; color: var(--muted); }
 /* 一轮错十几条时不能把「再来一轮」顶出屏幕：只列前 5 条，
    其余交给「一起再练」，整页不用滚 */
+/* 「别混 / 易错点」里点名到的其他语法：可点跳转。
+   不用 color-mix（老一点的微信/安卓 webview 不认），用 text-decoration 的虚线下划线 */
+.glink {
+  color: var(--accent); cursor: pointer;
+  background: var(--accent-soft); border-radius: 4px;
+  padding: 1px 4px; font-weight: 500;
+  text-decoration: underline dashed; text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+.glink:hover { text-decoration-style: solid; background: var(--accent-soft); }
+.glink:active { opacity: .7; }
+
 .g-wrong-more { font-size: 12px; color: var(--muted); margin: 2px 0 10px; opacity: .85; }
 .g-wrong-all { width: 100%; margin-top: 2px; font-size: 13px; }
 

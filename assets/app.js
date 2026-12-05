@@ -431,12 +431,16 @@ function statePill(w) {
 /* ==================== 路由 ==================== */
 let route = { name: 'home', arg: null };
 let slideDir = 0;              // 1 = 新页从右边进（前进）；-1 = 从左边进（返回）；0 = 不做动画
+// 语法详情之间从「别混」链接跳过去的来路。返回时先回上一条，
+// 不然看完对比想回去，一按返回就被甩回整个列表，位置全丢。
+let gTrail = [];
 const TITLES = {
   home: '한글·学', alpha: '字母与发音', dict: '词典', stats: '学习统计',
   settings: '设置', list: '列表', entry: '词条', note: '我的笔记', sent: '收藏句子', deck: '切换词本',
   grammar: '语法', support: '赞赏'
 };
 function go(name, arg, push, dir) {
+  if (name !== 'grammar' || !arg) gTrail.length = 0;   // 不在详情页之间了，来路作废
   route = { name, arg: arg || null };
   slideDir = dir || 0;
   if (push !== false) { try { history.pushState(route, '', '#' + name + (arg ? '/' + encodeURIComponent(arg) : '')); } catch (e) {} }
@@ -463,7 +467,11 @@ function doBack(dir) {
   if (n === 'home') return;
   if (n === 'entry') return go('dict', null, true, dir);
   if (n === 'dict' && route.arg) return go('dict', null, true, dir);
-  if (n === 'grammar' && route.arg) return go('grammar', null, true, dir);
+  if (n === 'grammar' && route.arg) {
+    const prev = gTrail.pop();
+    if (prev) return go('grammar', prev, true, dir);
+    return go('grammar', null, true, dir);
+  }
   if (n === 'support') return go('settings', null, true, dir);
   if (n === 'note' || n === 'sent' || n === 'deck') return go('settings', null, true, dir);
   go('home', null, true, dir);
@@ -1837,6 +1845,39 @@ function viewGrammar() {
   ${fold}`;
 }
 
+/* 「易错点 / 别混」里经常点名另一条语法（-고 싶다 偏中性；-(으)ㄹ래요 更口语…），
+   以前是纯文本，想去看那条得自己回列表搜。这里把点名到的条目做成可点跳转。
+   匹配规则：只认长度 >= 4 的写法（-고 这种两三个字的太容易误伤），长的优先，
+   已经占用的区间不再重复匹配。 */
+function gLinkify(text, selfId) {
+  if (!text) return '';
+  const cands = grammarAll()
+    .filter(g => g.id !== selfId && g.form && g.form.length >= 4)
+    .slice()
+    .sort((x, y) => y.form.length - x.form.length);
+  const hits = [];
+  cands.forEach(g => {
+    let from = 0, i;
+    while ((i = text.indexOf(g.form, from)) >= 0) {
+      hits.push({ s: i, e: i + g.form.length, id: g.id });
+      from = i + g.form.length;
+    }
+  });
+  if (!hits.length) return esc(text);
+  hits.sort((x, y) => x.s - y.s || (y.e - y.s) - (x.e - x.s));
+  const out = [];
+  let cur = 0;
+  hits.forEach(h => {
+    if (h.s < cur) return;                       // 和已选中的重叠，跳过
+    out.push(esc(text.slice(cur, h.s)));
+    out.push('<span class="glink" data-gvia="1" data-go="grammar/' + esc(h.id) + '">'
+      + esc(text.slice(h.s, h.e)) + '</span>');
+    cur = h.e;
+  });
+  out.push(esc(text.slice(cur)));
+  return out.join('');
+}
+
 function viewGrammarDetail(id) {
   const all = grammarAll();
   const i = all.findIndex(g => g.id === id);
@@ -1848,6 +1889,12 @@ function viewGrammarDetail(id) {
   const prev = all[i - 1];
   const next = all[i + 1];
   const done = gIsDone(g.id);
+  // 「易错点 / 别混」里点名到别的语法时，标题后面给一句「可以点」的提示；
+  // 一条链接都没有就别挂这句，免得点不动还以为坏了
+  const cmpHtml = g.cmp ? gLinkify(g.cmp, g.id) : '';
+  const noteHtml = g.note ? gLinkify(g.note, g.id) : '';
+  const cmpTip = cmpHtml.indexOf('class="glink"') >= 0
+    ? '<span class="g-tip">点语法名可以跳过去</span>' : '';
 
   return `
   <div class="g-head">
@@ -1884,10 +1931,10 @@ function viewGrammarDetail(id) {
   </div>
 
   ${g.note ? `<div class="sec-title">易错点</div>
-    <div class="card g-card"><div class="g-note">${esc(g.note)}</div></div>` : ''}
+    <div class="card g-card"><div class="g-note">${noteHtml}</div></div>` : ''}
 
-  ${g.cmp ? `<div class="sec-title">容易混的地方</div>
-    <div class="card g-card"><div class="g-cmp">${esc(g.cmp)}</div></div>` : ''}
+  ${g.cmp ? `<div class="sec-title">容易混的地方${cmpTip}</div>
+    <div class="card g-card"><div class="g-cmp">${cmpHtml}</div></div>` : ''}
 
   <div class="g-nav">
     ${prev ? `<button class="btn btn-ghost" data-go="grammar/${prev.id}">‹ ${esc(prev.form)}</button>` : '<span></span>'}
@@ -2529,6 +2576,10 @@ function bindView() {
   document.querySelectorAll('[data-go]').forEach(b => {
     b.onclick = () => {
       const g = b.dataset.go.split('/');
+      // 只有「别混」里那种跳转记来路；上下条按钮保持原来的返回列表
+      if (b.dataset.gvia && route.name === 'grammar' && route.arg && g[0] === 'grammar') {
+        gTrail.push(route.arg);
+      }
       go(g[0], g[1] || null);
     };
   });

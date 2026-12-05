@@ -162,6 +162,38 @@ const BASE = 'http://127.0.0.1:8765/index.html';
   }
   console.log('  → 点词断言：', kwBad ? ('FAIL（' + kwBad + ' 项）') : 'PASS');
 
+  // ---- 别混 / 易错点里的语法跳转 ----
+  let linkBad = 0;
+  await nav('grammar/g001');          // -고 싶다，「别混」里点名了 -(으)ㄹ래요
+  const fromForm = (doc.querySelector('.g-form-xl') || {}).textContent;
+  const glinks = [...doc.querySelectorAll('.glink')];
+  console.log('  可点语法：' + (glinks.map(x => x.textContent).join(' / ') || '(无)'));
+  if (!glinks.length) { linkBad++; console.log('    ✗ 「别混」里提到的语法没被识别'); }
+  else {
+    const goId = glinks[0].dataset.go;
+    const txt = glinks[0].textContent;
+    glinks[0].click();
+    await wait(380);
+    const nowForm = (doc.querySelector('.g-form-xl') || {}).textContent;
+    console.log('  点「' + txt + '」→ ' + nowForm + '（' + win.location.hash + '）');
+    if (win.location.hash !== '#' + goId) { linkBad++; console.log('    ✗ 没有跳到 ' + goId); }
+    // 跳过去以后，页头应该是那条语法自己的写法（而不是还停在原页面）
+    if (!nowForm || nowForm === fromForm) { linkBad++; console.log('    ✗ 目标页没换内容'); }
+
+    // 跳过去以后按返回，应该回到原来那条，而不是直接退出到列表
+    doc.querySelector('#btn-back').click();
+    await wait(360);
+    const backForm = (doc.querySelector('.g-form-xl') || {}).textContent;
+    console.log('  按返回：' + backForm + '（' + win.location.hash + '）');
+    if (backForm !== fromForm) { linkBad++; console.log('    ✗ 返回没回到原条目'); }
+  }
+  // 不能链自己
+  await nav('grammar/g001');
+  const selfLink = [...doc.querySelectorAll('.glink')].some(x => x.dataset.go === 'grammar/g001');
+  console.log('  自己链自己：' + (selfLink ? '有 ✗' : '无 ✓'));
+  if (selfLink) { linkBad++; }
+  console.log('  → 语法跳转断言：', linkBad ? ('FAIL（' + linkBad + ' 项）') : 'PASS');
+
   // ---- 已学会断言 ----
   let doneBad = 0;
   const totalBefore = vis().length;
@@ -228,7 +260,7 @@ const BASE = 'http://127.0.0.1:8765/index.html';
   console.log('  → 已学会断言：', doneBad ? ('FAIL（' + doneBad + ' 项）') : 'PASS');
 
   console.log('\nJS 错误：', errs.length ? errs.slice(0, 3) : '无');
-  const ok = !errs.length && !bad && !kwBad && !doneBad;
+  const ok = !errs.length && !bad && !kwBad && !doneBad && !linkBad;
   console.log('RESULT:', ok ? 'PASS' : 'FAIL');
   dom.window.close();
   process.exit(ok ? 0 : 1);
