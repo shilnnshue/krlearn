@@ -333,6 +333,20 @@ document.addEventListener('click', e => {
 ------------------------------------ */
 let kwCur = null;                 // 当前被点开的词，用来加高亮 / 关闭时清掉
 
+// 点词卡「详情」时如果正处在背词 / 背语法里，先把全屏学习层收掉，
+// 否则跳过去的是被盖住的底层页面，看起来像点了没反应。
+function kwLeaveStudy() {
+  const word = typeof Ses !== 'undefined' && Ses.on;
+  const gram = typeof GSes !== 'undefined' && GSes.on;
+  if (!word && !gram) return false;
+  if (word) Ses.on = false;
+  if (gram) GSes.on = false;
+  audioStop();
+  const box = $('#study-wrap');
+  if (box) { box.style.display = 'none'; box.innerHTML = ''; }
+  return true;
+}
+
 function kwPopHide() {
   const p = $('#kwpop');
   if (p) { p.hidden = true; p.classList.remove('on'); }
@@ -383,7 +397,13 @@ function kwPopShow(el) {
 
   pop.querySelector('.kwp-x').onclick = kwPopHide;
   const goBtn = pop.querySelector('.kwp-go');
-  if (goBtn) goBtn.onclick = () => { kwPopHide(); go('entry', w.id); };
+  if (goBtn) goBtn.onclick = () => {
+    kwPopHide();
+    // 背词 / 背语法是全屏浮层（z-index 50），直接在它下面切路由，用户点「详情」
+    // 会像没反应一样。所以先退出学习层再跳，别让人以为按钮坏了。
+    kwLeaveStudy();
+    go('entry', w.id);
+  };
 }
 
 document.addEventListener('click', e => {
@@ -1785,15 +1805,17 @@ function viewGrammar() {
     .map(k => `<button class="chip ${gFilter === k ? 'on' : ''}" data-gf="${k}">`
       + `${k}<span>${cnt[k]}</span></button>`).join('');
 
-  // 学过的收进折叠区，默认收起
+  // 学过的收进折叠区，默认收起。
+  // 注意：里面的条目始终渲染出来（只是 hidden），因为搜索要能搜到已学过的语法——
+  // 以前只在展开时才渲染，搜「-고 싶다」这种学过的条目会显示「没有匹配的语法」。
   const list = mainList.map(gItemHtml).join('');
   const fold = doneList.length ? `
     <div class="g-fold" id="g-fold">
       <button class="g-fold-btn" data-gfold="1">
-        <span>✓ 已学过 ${doneList.length} 条</span>
+        <span id="g-fold-txt">✓ 已学过 ${doneList.length} 条</span>
         <span class="g-fold-ar">${gDoneOpen ? '收起' : '展开'}</span>
       </button>
-      ${gDoneOpen ? `<div class="g-list g-list-done">${doneList.map(gItemHtml).join('')}</div>` : ''}
+      <div class="g-list g-list-done" id="g-list-done"${gDoneOpen ? '' : ' hidden'}>${doneList.map(gItemHtml).join('')}</div>
     </div>` : '';
 
   return `
@@ -2162,12 +2184,27 @@ function gPick(btn) {
   void isFirst;
 }
 
+/* 这一轮答错的语法。rec 是按题号存的，题号回指 queue 里的 id；
+   「还没记住」那条分支记的是 quiz=null、correct=false，同样算错，所以不能只看 rec.quiz。 */
+function gWrongList() {
+  const out = [];
+  Object.keys(GSes.rec).forEach(k => {
+    const r = GSes.rec[k];
+    if (!r || r.correct !== false) return;
+    const g = grammarAll().find(x => x.id === GSes.queue[+k]);
+    if (g && !out.some(x => x.id === g.id)) out.push(g);
+  });
+  return out;
+}
+
 function gResultHtml() {
   const s = GSes.stats;
   const total = s.right + s.wrong;
   const pct = total ? Math.round(s.right / total * 100) : 0;
-  const rest = gFresh().length;
-  const due = gDue().length;
+  // 统计口径必须跟本轮一致：从「初级」进来的，结算页说「还剩 210 条」会让人以为筛选没生效
+  const rest = gFresh(GSes.level).length;
+  const due = gDue().filter(g => !GSes.level || g.level === GSes.level).length;
+  const wrongs = gWrongList();
   return `
   <div class="study-body" style="justify-content:center;justify-content:safe center;text-align:center">
     <div style="font-size:54px;font-weight:650;letter-spacing:-.03em;color:var(--accent)">${pct}%</div>
@@ -2180,6 +2217,18 @@ function gResultHtml() {
     <div style="color:var(--muted);font-size:13px;margin-top:22px;line-height:1.9">
       还剩 <b>${rest}</b> 条没学 · <b>${due}</b> 条到期待复习
     </div>
+    ${wrongs.length ? `
+    <div class="g-wrong">
+      <div class="g-wrong-h">这一轮错了 <b>${wrongs.length}</b> 条　<span class="g-wrong-sub">点一条单独再测</span></div>
+      ${wrongs.slice(0, 4).map(g => `
+        <button class="g-wrong-item" data-gretest="${esc(g.id)}">
+          <span class="f kr">${esc(g.form)}</span>
+          <span class="m">${esc(g.meaning)}</span>
+        </button>`).join('')}
+      ${wrongs.length > 4 ? `<div class="g-wrong-more">还有 ${wrongs.length - 4} 条没列出来</div>` : ''}
+      ${wrongs.length > 1 ? `<button class="btn btn-ghost g-wrong-all" data-gretestall="1">
+        把错的 ${wrongs.length} 条一起再练</button>` : ''}
+    </div>` : ''}
     <div class="study-actions g2" style="margin-top:26px">
       <button class="btn btn-ghost" data-g="close">返回列表</button>
       <button class="btn btn-primary" data-g="more"${rest + due ? '' : ' disabled style="opacity:.45"'}>再来一轮</button>
@@ -2221,6 +2270,21 @@ function bindGram() {
     };
   });
   box.querySelectorAll('[data-gopt]').forEach(b => { b.onclick = () => gPick(b); });
+  // 结算页「这一轮错了」里的条目：点一条单独开一轮，跟详情页「测一测这条」走同一条路
+  box.querySelectorAll('[data-gretest]').forEach(b => {
+    b.onclick = () => {
+      const g = grammarAll().find(x => x.id === b.dataset.gretest);
+      if (g) startGram('single', g.level, [g]);
+    };
+  });
+  // 「一起再练」：把这一轮错的重新排一轮，等级沿用本轮，结算口径才不会跳
+  const allBad = box.querySelector('[data-gretestall]');
+  if (allBad) {
+    allBad.onclick = () => {
+      const q = gWrongList();
+      if (q.length) startGram('single', GSes.level, q);
+    };
+  }
 
   // 正面单击翻面（和单词卡一致的手感）
   const card = box.querySelector('[data-gflip]');
@@ -2484,19 +2548,42 @@ function bindView() {
   // 语法列表：等级筛选 + 搜索。都是就地过滤 DOM，不重新渲染，避免输入框失焦。
   const gs = $('#g-search');
   if (gs) {
+    // 主列表 = 未学；折叠区 = 已学过。两边共用同一套筛选口径。
+    const lvOk = it => gFilter === '全部' || gFilter === '未学' || it.dataset.level === gFilter;
     const applyG = () => {
       const q = gs.value.trim().toLowerCase();
       gQuery = gs.value;
+      const hit = it => !q || it.dataset.k.indexOf(q) >= 0;
+
       let shown = 0;
       document.querySelectorAll('#g-list .g-item').forEach(it => {
-        const okLv = gFilter === '全部' || gFilter === '未学' || it.dataset.level === gFilter;
-        const okQ = !q || it.dataset.k.indexOf(q) >= 0;
-        const vis = okLv && okQ;
+        const vis = lvOk(it) && hit(it);
         it.style.display = vis ? '' : 'none';
         if (vis) shown++;
       });
+
+      let doneHit = 0;
+      const doneBox = $('#g-list-done');
+      if (doneBox) {
+        doneBox.querySelectorAll('.g-item').forEach(it => {
+          // 筛「未学」时，已学过的一条都不该露面
+          const vis = gFilter !== '未学' && lvOk(it) && hit(it);
+          it.style.display = vis ? '' : 'none';
+          if (vis) doneHit++;
+        });
+        // 搜到了就自动展开，搜索框清空后回到用户自己的折叠状态
+        doneBox.hidden = q ? doneHit === 0 : !gDoneOpen;
+        const txt = $('#g-fold-txt');
+        if (txt) {
+          const n = doneBox.querySelectorAll('.g-item').length;
+          txt.textContent = q ? `✓ 已学过 ${n} 条　匹配 ${doneHit}` : `✓ 已学过 ${n} 条`;
+        }
+        const ar = document.querySelector('.g-fold-ar');
+        if (ar) ar.textContent = doneBox.hidden ? '展开' : '收起';
+      }
+
       const none = $('#g-none');
-      if (none) none.hidden = shown > 0;
+      if (none) none.hidden = shown + doneHit > 0;
     };
     gs.addEventListener('input', applyG);
     document.querySelectorAll('[data-gf]').forEach(b => {
@@ -2518,7 +2605,13 @@ function bindView() {
   // 「已学会」折叠区
   const foldBtn = document.querySelector('[data-gfold]');
   if (foldBtn) {
-    foldBtn.onclick = () => { gDoneOpen = !gDoneOpen; render(); };
+    foldBtn.onclick = () => {
+      gDoneOpen = !gDoneOpen;
+      const box = $('#g-list-done');
+      if (box) box.hidden = !gDoneOpen;
+      const ar = foldBtn.querySelector('.g-fold-ar');
+      if (ar) ar.textContent = gDoneOpen ? '收起' : '展开';
+    };
   }
   // 详情页：标记已学会
   const gd = document.querySelector('[data-gdone]');
@@ -2534,7 +2627,9 @@ function bindView() {
   if (gt) {
     gt.onclick = () => {
       const one = grammarAll().filter(x => x.id === gt.dataset.gtest);
-      if (one.length) startGram('single', null, one);
+      // 带上这条自己的等级：结算页的「还剩 N 条」和「再来一轮」都跟它对齐，
+      // 否则单测一条高级语法，结算页会说「还剩 210 条没学」，像筛选没生效
+      if (one.length) startGram('single', one[0].level, one);
     };
   }
   // 语法列表：开始背诵（带上当前筛选的等级）

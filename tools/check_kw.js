@@ -91,6 +91,51 @@ const BASE = process.env.KR_BASE || 'http://127.0.0.1:8765/index.html';
     ok('点词不触发整句朗读', qa('#study-wrap .playing').length === before && !(win.__krAudio && win.__krAudio().playing));
   }
 
+  // ---- 纯背模式：一路翻下去，例句也得能点词 ----
+  console.log('\n== 纯背模式例句 ==');
+  if (q('#study-wrap [data-ses="close"]')) q('#study-wrap [data-ses="close"]').click();
+  await wait(300);
+  await nav('home');
+  const pureBtn = q('[data-act="pure"]');
+  ok('有「纯背模式」入口', !!pureBtn);
+  pureBtn.click();
+  await wait(420);
+  const pureFlip = q('[data-act="flip"]');
+  ok('纯背正面是「翻面看释义」', !!pureFlip && !q('[data-act="unknown"]'));
+  pureFlip.click();
+  await wait(500);
+  const pProg = (q('#study-wrap .study-top > div:last-child') || {}).textContent || '';
+  const pKws = qa('#study-wrap .sent-box .ko .kw');
+  ok('纯背背面例句切成可点词', pKws.length > 0, pKws.length + ' 个词');
+  if (pKws.length) {
+    const before = qa('#study-wrap .playing').length;
+    pKws[0].click();
+    await wait(260);
+    const pop = q('#kwpop');
+    ok('纯背里点词弹词卡', !!pop && pop.hidden === false,
+      ((pop || {}).textContent || '').replace(/\s+/g, ' ').trim().slice(0, 32));
+    ok('点词不触发朗读', qa('#study-wrap .playing').length === before);
+    const after = (q('#study-wrap .study-top > div:last-child') || {}).textContent || '';
+    ok('点词不会翻到下一个', after === pProg, pProg.trim() + ' → ' + after.trim());
+    ok('纯背背面还在（没被词卡顶掉）', !!q('#study-wrap .sent-box'));
+    const x = q('#kwpop .kwp-x');
+    if (x) x.click();
+    await wait(160);
+    ok('能关掉词卡', q('#kwpop').hidden === true);
+
+    // 词卡上的「详情」：学习层是全屏浮层，不先退出去的话点了像没反应
+    pKws[0].click();
+    await wait(220);
+    const goBtn = q('#kwpop .kwp-go');
+    ok('词卡有「详情」', !!goBtn);
+    if (goBtn) {
+      goBtn.click();
+      await wait(420);
+      ok('点详情先退出学习层', q('#study-wrap').style.display === 'none');
+      ok('点详情能跳到词条页', /^#entry\//.test(win.location.hash), win.location.hash);
+    }
+  }
+
   console.log('\nJS 错误：', errs.length ? errs.slice(0, 3) : '无');
   const pass = !errs.length && !bad;
   console.log('RESULT:', pass ? 'PASS' : 'FAIL');

@@ -81,6 +81,20 @@ const BASE = 'http://127.0.0.1:8765/index.html';
   ok('例句 >= 2 条', exs.length >= 2, exs.length + ' 条');
   const kws = qa('.grev-ko .kw');
   ok('讲解卡例句可点词', kws.length > 0, kws.length + ' 个词');
+  // 光有 .kw 不够，点下去得真弹词卡，而且不能顺带把卡片翻回去 / 播朗读
+  if (kws.length) {
+    const before = qa('#study-wrap .playing').length;
+    kws[0].click();
+    await wait(240);
+    const pop = q('#kwpop');
+    ok('讲解卡里点词弹词卡', !!pop && pop.hidden === false,
+      ((pop || {}).textContent || '').replace(/\s+/g, ' ').trim().slice(0, 32));
+    ok('点词不触发朗读', qa('#study-wrap .playing').length === before);
+    ok('点词后讲解卡还在', !!q('.grev-form'));
+    if (q('#kwpop .kwp-x')) q('#kwpop .kwp-x').click();
+    await wait(140);
+    ok('能关掉词卡', q('#kwpop').hidden === true);
+  }
 
   console.log('\n== 测验 ==');
   const known = q('[data-g="known"]');
@@ -133,8 +147,113 @@ const BASE = 'http://127.0.0.1:8765/index.html';
   await wait(400);
   ok('直接出题（不先看讲解）', qa('#study-wrap .opt').length === 4,
     qa('#study-wrap .opt').length + ' 选项 / 有讲解卡 ' + !!q('[data-g="flip"]'));
+
+  // 先摸清正确答案：随便点一个，被标成 .right 的那个 data-gopt 就是语法 id
+  qa('#study-wrap .opt')[0].click();
+  await wait(240);
+  const rightOpt = qa('#study-wrap .opt').find(o => o.classList.contains('right'));
+  const answerId = rightOpt && rightOpt.dataset.gopt;
   q('#study-wrap [data-g="close"]').click();
   await wait(260);
+
+  console.log('\n== 结算页错题回顾 ==');
+  // 关掉后还停在详情页，直接再开一轮，故意点错：挑 data-gopt 不等于 answerId 的
+  q('[data-gtest]').click();
+  await wait(400);
+  const badOpt = qa('#study-wrap .opt').find(o => o.dataset.gopt !== answerId);
+  ok('能挑到一个错项', !!answerId && !!badOpt, '正确答案 ' + answerId);
+  badOpt.click();
+  await wait(260);
+  ok('判为答错', /答错/.test((q('#fb-slot .feedback') || {}).textContent || ''));
+
+  q('#fb-slot [data-g="next"]').click();
+  await wait(400);
+  const resTxt = (q('#study-wrap .study-body') || {}).textContent || '';
+  ok('进入结算页', /正确率/.test(resTxt));
+  const wrongItems = qa('#study-wrap .g-wrong-item');
+  ok('结算页列出这一轮错的', wrongItems.length === 1, wrongItems.length + ' 条');
+  const restNum = +((resTxt.match(/还剩\s*(\d+)\s*条/) || [])[1] || -1);
+  // 单条测验是初级条目：剩余数必须是「初级未学」，不能是全库 210
+  ok('剩余统计按本轮等级算', restNum >= 0 && restNum <= 70, '还剩 ' + restNum + ' 条');
+
+  wrongItems[0].click();
+  await wait(420);
+  const oneProg = (q('#study-wrap .study-top > div:last-child') || {}).textContent || '';
+  ok('点错题单开一轮', qa('#study-wrap .opt').length === 4 && /1 \/ 1/.test(oneProg),
+    oneProg.trim());
+  q('#study-wrap [data-g="close"]').click();
+  await wait(260);
+
+  // ---- 一整轮（20 题）全部作答，验「多条错题一起再练」----
+  // 每题都点 A，答案随机落在 ABCD 上，20 题全对的概率是 4^-20，实际必然有错题。
+  console.log('\n== 一轮 20 题 ==');
+  await nav('grammar');
+  q('[data-gstart]').click();
+  await wait(400);
+  let answered = 0;
+  for (let k = 0; k < 26; k++) {
+    if (q('#study-wrap .g-wrong')) break;             // 已经到结算页
+    if (q('[data-g="flip"]')) { q('[data-g="flip"]').click(); await wait(140); }
+    if (q('[data-g="known"]')) { q('[data-g="known"]').click(); await wait(140); }
+    const o = qa('#study-wrap .opt');
+    if (!o.length) break;
+    o[0].click();
+    answered++;
+    await wait(160);
+    const nb = q('#fb-slot [data-g="next"]');
+    if (!nb) break;
+    nb.click();
+    await wait(160);
+  }
+  const roundTxt = (q('#study-wrap .study-body') || {}).textContent || '';
+  ok('走完一整轮', answered >= 20 && /正确率/.test(roundTxt), answered + ' 题');
+  const badItems = qa('#study-wrap .g-wrong-item');
+  const wrongCnt = Number((roundTxt.replace(/.*这一轮错了\s*(\d+)\s*条.*/s, '$1')) || 0);
+  // 列表最多列 4 条（再多会把「再来一轮」顶出屏幕），统计数仍按全量
+  ok('错题列表不超过 4 条且统计一致', badItems.length === Math.min(wrongCnt, 4) && wrongCnt > 0,
+    '列出 ' + badItems.length + ' 条 / 统计 ' + wrongCnt + ' 条');
+  ok('超出 4 条时给出「还有 N 条」', wrongCnt <= 4 || !!q('.g-wrong-more'),
+    (q('.g-wrong-more') || {}).textContent || '无');
+  const retestAll = qa('[data-gretestall]');
+  ok('错题多于一条才给「一起再练」', retestAll.length === (wrongCnt > 1 ? 1 : 0),
+    wrongCnt > 1 ? '按钮在' : '错题 ' + wrongCnt + ' 条，不出按钮');
+  if (retestAll.length) {
+    retestAll[0].click();
+    await wait(420);
+    const p2 = (q('#study-wrap .study-top > div:last-child') || {}).textContent || '';
+    ok('一起再练只排错的这几条', new RegExp('1\\s*/\\s*' + wrongCnt).test(p2), p2.trim());
+  }
+  if (q('#study-wrap [data-g="close"]')) q('#study-wrap [data-g="close"]').click();
+  await wait(240);
+
+  // ---- 搜索要能搜到「已学过」的条目 ----
+  console.log('\n== 搜索已学过的条目 ==');
+  await nav('grammar');
+  const doneBox = q('#g-list-done');
+  ok('折叠区始终渲染（只是收起）', !!doneBox && doneBox.hidden === true,
+    doneBox ? doneBox.querySelectorAll('.g-item').length + ' 条已学过' : '没有折叠区');
+  q('[data-gfold]').click();
+  await wait(140);
+  ok('点开折叠能看到已学过的条目', doneBox.hidden === false && doneBox.querySelectorAll('.g-item').length > 0);
+  q('[data-gfold]').click();
+  await wait(140);
+  ok('再点收起', doneBox.hidden === true);
+
+  const doneItem = doneBox.querySelector('.g-item');
+  const doneForm = doneItem.querySelector('.g-form').textContent.trim();
+  const inp = q('#g-search');
+  inp.value = doneForm;
+  inp.dispatchEvent(new win.Event('input'));
+  await wait(200);
+  ok('搜已学过的语法能搜到', doneBox.hidden === false && doneItem.style.display !== 'none', doneForm);
+  ok('不会误报「没有匹配的语法」', q('#g-none').hidden === true);
+  ok('折叠标题显示匹配数', /匹配\s*\d+/.test((q('#g-fold-txt') || {}).textContent || ''),
+    (q('#g-fold-txt') || {}).textContent);
+
+  inp.value = '';
+  inp.dispatchEvent(new win.Event('input'));
+  await wait(200);
+  ok('清空搜索后回到收起状态', doneBox.hidden === true);
 
   console.log('\nJS 错误：', errs.length ? errs.slice(0, 3) : '无');
   const pass = !errs.length && !bad;

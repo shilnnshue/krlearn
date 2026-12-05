@@ -518,6 +518,9 @@ input { font-family: inherit; font-size: inherit; }
 .g-search::placeholder { color: var(--muted); }
 
 .g-list { display: flex; flex-direction: column; gap: 9px; }
+/* .g-list 自己带 display:flex，会盖掉浏览器默认的 [hidden]{display:none}，
+   折叠区靠 hidden 属性收起，必须显式写一条 */
+.g-list[hidden] { display: none; }
 .g-item {
   background: var(--surface); border: 1px solid var(--line);
   border-radius: var(--radius-sm); padding: 13px 15px; cursor: pointer;
@@ -652,6 +655,29 @@ input { font-family: inherit; font-size: inherit; }
 /* ---- 语法测验 ---- */
 .g-form-lg { font-size: clamp(24px, 6.6vw, 32px); font-weight: 700; letter-spacing: -.02em; line-height: 1.3; }
 .g-quiz-cat { font-size: 12px; color: var(--muted); margin-top: 9px; letter-spacing: .06em; }
+
+/* ---- 结算页：这一轮错的几条 ---- */
+/* 结算页整体居中，这块要拉回来左对齐，否则两行长短不一会看着零散 */
+.g-wrong { width: 100%; max-width: 520px; margin: 22px auto 0; text-align: left; }
+.g-wrong-h { font-size: 12px; color: var(--muted); letter-spacing: .04em; margin-bottom: 9px; }
+.g-wrong-h b { color: var(--warn); font-size: 13.5px; }
+.g-wrong-sub { opacity: .75; margin-left: 4px; }
+.g-wrong-item {
+  display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+  width: 100%; padding: 12px 14px; margin-bottom: 8px;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--radius-sm); box-shadow: none;
+  font: inherit; color: var(--text); text-align: left; cursor: pointer;
+  transition: border-color .18s, background .18s;
+}
+.g-wrong-item:hover { border-color: var(--accent); background: var(--accent-soft); }
+.g-wrong-item:active { transform: scale(.994); }
+.g-wrong-item .f { font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
+.g-wrong-item .m { font-size: 12.5px; color: var(--muted); }
+/* 一轮错十几条时不能把「再来一轮」顶出屏幕：只列前 5 条，
+   其余交给「一起再练」，整页不用滚 */
+.g-wrong-more { font-size: 12px; color: var(--muted); margin: 2px 0 10px; opacity: .85; }
+.g-wrong-all { width: 100%; margin-top: 2px; font-size: 13px; }
 
 /* ---- 语法例句：点词 ---- */
 .g-tip {
