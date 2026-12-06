@@ -167,6 +167,13 @@ async function shot(cdp, name) {
       await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: v.mobile, maxTouchPoints: 5 });
       await cdp.send('Page.navigate', { url: BASE });
       await sleep(1200);
+      /* 每个视口都从干净存档开始。profile 是复用的（%TEMP%/cb_layout），
+         上一轮布局测试在纯背里翻过的卡会写进 progress —— 跑几遍之后延世 1 那
+         119 个词就背空了，freshWords() 返回空、dueWords() 也没有，纯背点下去
+         只弹个 toast 就 return，#study-wrap 一直是 display:none，
+         于是全视口都报「学习页能打开：纯背模式没启动」，看着像产品代码坏了。
+         这里只测布局、不测进度，清掉才是对的。 */
+      await ev(cdp, `(() => { try { localStorage.clear(); } catch (e) {} })()`);
       // 过注册闸门：像老用户一样写一个本机会话（token=local → 不连云端，纯本地跑）
       await ev(cdp, `(() => { try { localStorage.setItem('krlearn.sess', JSON.stringify({ u: 'selftest', token: 'local', created: Date.now() })); } catch (e) {} })()`);
       await cdp.send('Page.reload');

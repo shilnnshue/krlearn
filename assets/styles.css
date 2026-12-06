@@ -242,6 +242,21 @@ input { font-family: inherit; font-size: inherit; }
   color: var(--muted);
 }
 
+/* 同形词标记：同一个韩文写法、不同意思的条目。
+   背到 그 的时候给一个小角标，用户就不会以为「这个词又来了」。
+   颜色跟例句语法高亮同一套暖橙 —— 全站只有「需要留意」的地方用它。 */
+.homo-tag {
+  display: inline-block; font-size: 11px; line-height: 1.7; padding: 0 8px;
+  border-radius: 999px; color: var(--hl); background: var(--hl-soft);
+  letter-spacing: .01em; white-space: nowrap;
+}
+.flashcard .homo-tag { margin-top: 12px; }
+.homo-row {
+  display: flex; flex-wrap: wrap; gap: 7px; align-items: center;
+  justify-content: center; margin-top: 12px; font-size: 12.5px;
+}
+.homo-mean { color: var(--hl); }
+
 /* 「上次背到第 N 个 · 接着来」——比主按钮轻一档，但比普通 ghost 显眼 */
 .resume-btn {
   margin-top: 12px; height: 46px; font-size: 13.5px;

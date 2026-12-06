@@ -407,6 +407,41 @@ function deckSize(d) {
   if (!d) return 0;
   return dedupeByKo((d.words || []).map(id => DATA.wordMap[id]).filter(Boolean)).length;
 }
+/* 同形词：同一个韩文写法、不同 id 的其它条目。
+   词库里 그 既是「那个」也是「他」，이 有四个义项。背的时候只给一条，
+   用户会以为「这个词刚才不是背过吗」。卡片上把它标出来，
+   看到「同形 3 义」就知道是同一个写法的另一个意思，不是重复出题。 */
+let KO_INDEX = null;
+function koIndex() {
+  if (KO_INDEX) return KO_INDEX;
+  const m = new Map();
+  (DATA.words || []).forEach(w => {
+    const a = m.get(w.korean);
+    if (a) a.push(w); else m.set(w.korean, [w]);
+  });
+  KO_INDEX = m;
+  return m;
+}
+function homographs(w) {
+  if (!w) return [];
+  return (koIndex().get(w.korean) || []).filter(x => x.id !== w.id);
+}
+/* 正面只放一个极小的「同形 N 义」角标，别抢字的戏 */
+function homoChip(w) {
+  const hs = homographs(w);
+  if (!hs.length) return '';
+  return `<span class="homo-tag">同形 ${hs.length + 1} 义</span>`;
+}
+/* 背面把其它义项列出来，用同一个暖橙色标 —— 一眼看出「不是重复，是另一个意思」 */
+function homoLine(w) {
+  const hs = homographs(w);
+  if (!hs.length) return '';
+  return `<div class="homo-row">
+    <span class="homo-tag">同形 ${hs.length + 1} 义</span>
+    <span class="homo-mean">还有：${hs.map(x => esc(x.chinese)).join(' / ')}</span>
+  </div>`;
+}
+
 function word(id) { return DATA.wordMap[id]; }
 
 /* ==================== SRS ==================== */
@@ -1313,6 +1348,7 @@ function renderStudy() {
       <div class="study-body center">
         <div class="flashcard" data-flip="1" data-say="${esc(URLS.word(w.id))}" data-saytext="${esc(w.korean)}" data-copy="${esc(w.korean)}">
           <div class="word kr">${esc(w.korean)}</div>
+          ${homoChip(w)}
           <div class="tap-hint">轻点翻面　·　双击听发音　·　长按复制${HAS_TOUCH ? '<br><span style="opacity:.8">左滑不认识　·　右滑看释义</span>' : ''}</div>
         </div>
         ${pure ? `<div class="study-actions">
@@ -1330,6 +1366,7 @@ function renderStudy() {
           <div style="margin-top:12px">${spk(URLS.word(w.id), 34, null, w.korean)}</div>
           <div class="meaning">${esc(w.chinese)}</div>
           <div class="pos"><span class="pill acc">${esc(w.pos)}</span> ${w.topik ? '<span class="pill">TOPIK ' + w.topik + '</span>' : ''}</div>
+          ${homoLine(w)}
           ${exsC.map((e, ei) => `
           <div class="sent-box" id="sb${ei}" data-play="${esc(URLS.sent(w.id, ei + 1))}">
             <div style="display:flex;gap:10px;align-items:flex-start">
@@ -1360,6 +1397,7 @@ function renderStudy() {
           <div style="margin-top:14px">${spk(URLS.word(w.id), 36, null, w.korean)}</div>
           <div class="meaning" style="margin-top:22px">${esc(w.chinese)}</div>
           <div class="pos"><span class="pill">${esc(w.pos)}</span></div>
+          ${homoLine(w)}
         </div>
         ${HAS_TOUCH ? '<div class="study-swipetip">左滑不认识　·　右滑认识</div>' : ''}
         <div class="study-actions g2">
@@ -2062,6 +2100,20 @@ function viewEntry(id) {
     </div>
     <div class="zh">${esc(w.chinese)}</div>
   </div>
+
+  ${(() => {
+    const hs = homographs(w);
+    if (!hs.length) return '';
+    return `<div class="sec-title">同形词 · 另有 ${hs.length} 义</div>
+    <div class="card">
+      ${hs.map(x => `<div class="row click" data-entry="${x.id}">
+        <div class="r-main">
+          <div class="r-title kr">${esc(x.korean)} <span class="homo-tag">${esc(x.pos)}</span></div>
+          <div class="r-sub">${esc(x.chinese)}</div>
+        </div>${ICON.chev}</div>`).join('')}
+    </div>
+    <div class="lib-hint" style="margin-top:8px">同一个写法、不同意思。背的时候只出一条，点开能看另一个义项。</div>`;
+  })()}
 
   <div class="sec-title">例句${exs.length > 1 ? ' · ' + exs.length + ' 条' : ''}</div>
   ${exs.length ? `<div class="card">
@@ -4028,6 +4080,7 @@ async function boot() {
     buildLex(GX);                     // 语法例句点词用的词形反查表
     DATA.wordMap = {};
     W.forEach(w => { DATA.wordMap[w.id] = w; });
+    KO_INDEX = null;                  // 数据换了，同形词索引作废
   } catch (e) {
     $('#view').innerHTML = '<div class="empty" style="padding-top:120px"><div class="ic">!</div><div class="t">数据加载失败。请通过「启动.bat」运行（需要本地服务器，直接双击 HTML 会被浏览器拦截）。</div></div>';
     return;
