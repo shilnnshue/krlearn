@@ -29,7 +29,7 @@ run_node() {   # $1=脚本  $2=回显行数
   [ "$rc" = "0" ] || FAIL=1
 }
 
-line "== 1/10 数据自检（结构 + 音频文件 + 指纹 + 语法 + 点词表）=="
+line "== 1/11 数据自检（结构 + 音频文件 + 指纹 + 语法 + 点词表）=="
 if "$PY" tools/check_data.py; then :; else FAIL=1; fi
 # 语法例句点词用的词形表：覆盖率 / 切完拼回一字不差 / 体积
 out=$("$PY" tools/check_lex.py 2>&1); rc=$?
@@ -41,7 +41,7 @@ SERVED=0
 # 注意：Windows 版 curl 写 /dev/null 会报 rc=23（Write error），必须让 shell 重定向
 if curl -sf --noproxy '*' -m 3 "$BASE" > /dev/null 2>&1; then SERVED=1; fi
 
-line "== 2/10 视图回归（node + jsdom，不依赖浏览器）=="
+line "== 2/11 视图回归（node + jsdom，不依赖浏览器）=="
 if [ "$SERVED" = "1" ]; then
   run_node tools/jsdom_check.js 30
 else
@@ -50,25 +50,28 @@ else
   FAIL=1
 fi
 
-line "== 3/10 语法栏目交互（筛选 / 搜索 / 详情 / 音频 / 返回保持状态）=="
+line "== 3/11 语法栏目交互（筛选 / 搜索 / 详情 / 音频 / 返回保持状态）=="
 if [ "$SERVED" = "1" ]; then run_node tools/check_grammar.js 14; else echo "跳过（服务未启动）"; FAIL=1; fi
 
-line "== 4/10 语法背诵（入口 / 讲解卡 / 测验 / 反馈 / 进度落盘 / 单条测）=="
+line "== 4/11 语法背诵（入口 / 讲解卡 / 测验 / 反馈 / 进度落盘 / 单条测）=="
 if [ "$SERVED" = "1" ]; then run_node tools/check_gstudy.js 16; else echo "跳过（服务未启动）"; FAIL=1; fi
 
-line "== 5/10 学习记忆（进度落盘 / 重开还在 / 备份能合并回来）=="
+line "== 5/11 学习记忆（进度落盘 / 重开还在 / 备份能合并回来）=="
 if [ "$SERVED" = "1" ]; then run_node tools/check_persist.js 12; else echo "跳过（服务未启动）"; FAIL=1; fi
 
-line "== 6/10 例句点词（单词例句点开查词 / 拼回不吞字 / 不误触朗读）=="
+line "== 6/11 学习记录（按天记 id / 回看 / 单独再练 / 只留 120 天）=="
+if [ "$SERVED" = "1" ]; then run_node tools/check_history.js 12; else echo "跳过（服务未启动）"; FAIL=1; fi
+
+line "== 7/11 例句点词（单词例句点开查词 / 拼回不吞字 / 不误触朗读）=="
 if [ "$SERVED" = "1" ]; then run_node tools/check_kw.js 16; else echo "跳过（服务未启动）"; FAIL=1; fi
 
-line "== 7/10 赞赏页（收款码缺失时的降级）=="
+line "== 8/11 赞赏页（收款码缺失时的降级）=="
 if [ "$SERVED" = "1" ]; then run_node tools/check_pay.js 12; else echo "跳过（服务未启动）"; FAIL=1; fi
 
-line "== 8/10 朗读兜底（缺音频才念 / 被拦不念 / 关掉不念 / 有音频不念）=="
+line "== 9/11 朗读兜底（缺音频才念 / 被拦不念 / 关掉不念 / 有音频不念）=="
 if [ "$SERVED" = "1" ]; then run_node tools/check_tts.js 26; else echo "跳过（服务未启动）"; FAIL=1; fi
 
-line "== 9/10 多设备布局（手机 / iPad / 桌面 · 触控目标 · 左右滑动）=="
+line "== 10/11 多设备布局（手机 / iPad / 桌面 · 触控目标 · 左右滑动）=="
 # 这一段自己 spawn 无头 Chrome，不依赖已开的浏览器；截图落在 shots/resp-*.png
 if [ "$SERVED" = "1" ]; then
   out=$("$NODE" tools/check_layout.js 2>&1); rc=$?
@@ -79,7 +82,7 @@ else
 fi
 
 if [ "$QUICK" = "0" ]; then
-  line "== 10/10 音频体检（只报告，不修）=="
+  line "== 11/11 音频体检（只报告，不修）=="
   # --stale 按 mtime 找「数据改过、音频没跟上」的条目；数量为 0 就是全齐
   out=$(KR_CONC=8 "$PY" tools/audit_audio.py --stale --dry 2>&1); rc=$?
   printf '%s\n' "$out" | tail -6

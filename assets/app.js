@@ -46,6 +46,10 @@ const DEFAULTS = {
   // 和 grammarDone 分开：grammarDone 是「我认了，别再烦我」的人工标记，
   // gprog 是背诵模式自己算出来的复习排期。两者任一成立都算「学过」。
   gprog: {},
+  // 每天「具体学了哪些」：{ '2026-12-06': { n: ['w0342','g012'], r: ['w0007'] } }
+  // DB.log 只记数量（画柱状图用），这里记 id —— 才能按天回看、单独再练。
+  // 单词 id 以 w 开头、语法以 g 开头，同一个数组里靠前缀分。
+  hist: {},
   meta: { updatedAt: 0 }        // 云同步用：谁的时间戳新谁说了算
 };
 let DB = JSON.parse(JSON.stringify(DEFAULTS));
@@ -57,7 +61,7 @@ function load() {
       const o = JSON.parse(raw);
       DB = Object.assign({}, DEFAULTS, o);
       DB.settings = Object.assign({}, DEFAULTS.settings, o.settings || {});
-      ['progress', 'log', 'notes', 'sentStar', 'grammarDone', 'gprog'].forEach(k => { DB[k] = o[k] || {}; });
+      ['progress', 'log', 'notes', 'sentStar', 'grammarDone', 'gprog', 'hist'].forEach(k => { DB[k] = o[k] || {}; });
       DB.customDecks = o.customDecks || [];
     }
   } catch (e) { console.warn('load failed', e); }
@@ -116,6 +120,15 @@ function applyRestore(obj) {
   DB.progress = mergeProg(DB.progress, rem);
   DB.gprog = mergeProg(DB.gprog, obj.gprog);
   DB.grammarDone = Object.assign({}, obj.grammarDone || {}, DB.grammarDone || {});
+  // 学习记录按天并集，同一天同一个 id 只留一份
+  const rh = obj.hist || {};
+  Object.keys(rh).forEach(d => {
+    const cur = DB.hist[d] = DB.hist[d] || { n: [], r: [] };
+    ['n', 'r'].forEach(k => {
+      cur[k] = cur[k] || [];
+      (rh[d][k] || []).forEach(id => { if (cur[k].indexOf(id) < 0) cur[k].push(id); });
+    });
+  });
   DB.notes = Object.assign({}, obj.notes || {}, DB.notes || {});
   DB.sentStar = Object.assign({}, obj.sentStar || {}, DB.sentStar || {});
   const rl = obj.log || {};
@@ -300,11 +313,28 @@ function learnedCount() {
 function masteredCount() {
   return deckWords().filter(w => { const p = DB.progress[w.id]; return p && p.mastered; }).length;
 }
-function bumpLog(kind) {
+function bumpLog(kind, id) {
   const t = todayStr();
   DB.log[t] = DB.log[t] || { new: 0, review: 0 };
   DB.log[t][kind] = (DB.log[t][kind] || 0) + 1;
+  // 顺带记下「今天具体学了哪些」：学习记录页要按天回看，光有数量回看不了。
+  if (id) {
+    DB.hist = DB.hist || {};
+    const h = DB.hist[t] = DB.hist[t] || { n: [], r: [] };
+    const arr = h[kind === 'new' ? 'n' : 'r'] = h[kind === 'new' ? 'n' : 'r'] || [];
+    if (arr.indexOf(id) < 0) arr.push(id);       // 同一天同一个词只记一次
+  }
+  pruneHist();
   save();
+}
+
+/* 记录只留最近 120 天：一天最多几百个 id，不留口子会一直涨 */
+const HIST_DAYS = 120;
+function pruneHist() {
+  const keys = Object.keys(DB.hist || {});
+  if (keys.length <= HIST_DAYS) return;
+  keys.sort();                                    // YYYY-MM-DD 字典序就是时间序
+  keys.slice(0, keys.length - HIST_DAYS).forEach(k => { delete DB.hist[k]; });
 }
 function intervalText(id) {
   const p = DB.progress[id];
@@ -567,7 +597,7 @@ let gTrail = [];
 const TITLES = {
   home: '한글·学', alpha: '字母与发音', dict: '词典', stats: '学习统计',
   settings: '设置', list: '列表', entry: '词条', note: '我的笔记', sent: '收藏句子', deck: '切换词本',
-  grammar: '语法', support: '赞赏'
+  grammar: '语法', support: '赞赏', history: '学习记录'
 };
 function go(name, arg, push, dir) {
   if (name !== 'grammar' || !arg) gTrail.length = 0;   // 不在详情页之间了，来路作废
@@ -640,6 +670,7 @@ function render() {
     case 'dict': v.innerHTML = route.arg ? viewEntry(route.arg) : viewDict(); break;
     case 'entry': v.innerHTML = viewEntry(route.arg); break;
     case 'stats': v.innerHTML = viewStats(); break;
+    case 'history': v.innerHTML = route.arg ? viewHistoryDay(route.arg) : viewHistory(); break;
     case 'settings': v.innerHTML = viewSettings(); break;
     case 'list': v.innerHTML = viewList(route.arg); break;
     case 'note': v.innerHTML = viewNotes(); break;
@@ -751,11 +782,17 @@ const Ses = {
   res: null, stats: null, deck: null, rec: {}, quizOf: {}, stamp: 0
 };
 
-function startSession(kind) {
+function startSession(kind, list) {
   if (typeof GSes !== 'undefined' && GSes.on) GSes.on = false;   // 别两层会话叠在一起
   const mode = DB.settings.mode;
   let q = [];
-  if (kind === 'new') q = freshWords().slice(0, newRemain());
+  if (kind === 'hist') {
+    // 学习记录页「把这天的词再练一遍」：按给定 id 出题，顺序打乱
+    const byId = {};
+    DATA.words.forEach(w => { byId[w.id] = w; });
+    q = shuffle((list || []).map(id => byId[id]).filter(Boolean));
+  }
+  else if (kind === 'new') q = freshWords().slice(0, newRemain());
   else if (kind === 'review') q = dueWords();
   else if (kind === 'quick') q = (dueWords().length ? dueWords() : freshWords().slice(0, newRemain()));
   else if (kind === 'test') q = shuffle(deckWords()).slice(0, Math.min(10, deckWords().length));
@@ -777,6 +814,7 @@ function startSession(kind) {
   if (!q.length) {
     const dn = curDeck() ? curDeck().name : '这个词本';
     if (kind === 'review') toast('现在没有到期的单词');
+    else if (kind === 'hist') toast('这一天没有可练的单词');
     else if (kind === 'new') {
       toast(freshWords().length ? '今天的新词额度用完了 · 设置里可以调高' : ('「' + dn + '」都学过了'));
     } else toast('没有到期的复习，今天的新词也学完了');
@@ -1284,7 +1322,7 @@ function pickOption(btn) {
     const before = progOf(Ses.cur.id);
     const isFirstTouch = !before || before.state === ST.New;
     grade(Ses.cur.id, correct ? R.Good : R.Again);
-    bumpLog(isFirstTouch ? 'new' : 'review');
+    bumpLog(isFirstTouch ? 'new' : 'review', Ses.cur.id);
   }
 
   // 反馈
@@ -1358,7 +1396,7 @@ function finishMatch() {
   if (Ses.kind !== 'test') {
     const before = progOf(w.id);
     grade(w.id, ok ? R.Good : R.Again);
-    bumpLog(!before || before.state === ST.New ? 'new' : 'review');
+    bumpLog(!before || before.state === ST.New ? 'new' : 'review', w.id);
     playSrc(URLS.word(w.id));
   }
   const slot = $('#fb-slot');
@@ -1381,7 +1419,7 @@ function markPure() {
   const before = progOf(w.id);
   const isNew = !before || before.state === ST.New;
   grade(w.id, R.Good);
-  bumpLog(isNew ? 'new' : 'review');
+  bumpLog(isNew ? 'new' : 'review', w.id);
   Ses.stats.right++;
   Ses.marked = true;
 }
@@ -1391,7 +1429,7 @@ function answer(rating) {
   if (Ses.kind !== 'test') {
     const before = progOf(w.id);
     grade(w.id, rating);
-    bumpLog(!before || before.state === ST.New ? 'new' : 'review');
+    bumpLog(!before || before.state === ST.New ? 'new' : 'review', w.id);
   }
   Ses.stats.right += (rating >= 3 ? 1 : 0);
   Ses.stats.wrong += (rating < 3 ? 1 : 0);
@@ -2386,7 +2424,7 @@ function gPick(btn) {
   const before = gProgOf(g.id);
   const isFirst = !before || before.state === ST.New;
   gGrade(g.id, correct ? R.Good : R.Again);
-  bumpLog(isFirst ? 'new' : 'review');
+  bumpLog(isFirst ? 'new' : 'review', g.id);
 
   const slot = $('#fb-slot');
   if (slot) {
@@ -2538,6 +2576,103 @@ document.addEventListener('click', e => {
 
 
 /* ==================== 统计 ==================== */
+/* ==================== 学习记录（按天回看） ==================== */
+function histDays() {
+  const h = DB.hist || {};
+  return Object.keys(h)
+    .filter(k => { const x = h[k]; return x && ((x.n || []).length || (x.r || []).length); })
+    .sort().reverse();
+}
+
+function histLabel(k) {
+  if (k === todayStr()) return '今天';
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  if (k === dayStr(y)) return '昨天';
+  const d = new Date(k + 'T00:00:00');
+  if (isNaN(d.getTime())) return k;
+  return (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日 · 周' + '日一二三四五六'[d.getDay()];
+}
+
+function viewHistory() {
+  const days = histDays();
+  if (!days.length) {
+    return `<div class="empty" style="margin-top:64px"><div class="ic">∅</div>
+      <div class="t">还没有学习记录</div>
+      <div class="s">背几个词，这里就会按天记下来</div></div>`;
+  }
+  const rows = days.map(k => {
+    const x = DB.hist[k] || {};
+    const nw = (x.n || []).filter(id => id[0] === 'w').length;
+    const rw = (x.r || []).filter(id => id[0] === 'w').length;
+    const ng = (x.n || []).length - nw + (x.r || []).length - rw;
+    const bits = [];
+    if (nw) bits.push('新学 ' + nw + ' 词');
+    if (rw) bits.push('复习 ' + rw + ' 词');
+    if (ng) bits.push('语法 ' + ng + ' 条');
+    return `<div class="row click" data-go="history/${k}">
+      <div class="r-main">
+        <div class="r-title">${esc(histLabel(k))}</div>
+        <div class="r-sub">${esc(k)}${bits.length ? '　·　' + bits.join('　·　') : ''}</div>
+      </div>
+      ${ICON.chev}
+    </div>`;
+  }).join('');
+  return `
+  <div class="sec-title" style="margin-top:16px">学习记录 · ${days.length} 天</div>
+  <div class="card">${rows}</div>
+  <div style="font-size:11.5px;line-height:1.8;color:var(--muted);margin-top:14px">
+    只保留最近 ${HIST_DAYS} 天。点某一天能看到当天具体学了哪些词、哪些语法。
+  </div>`;
+}
+
+function viewHistoryDay(k) {
+  const x = DB.hist[k] || { n: [], r: [] };
+  const nIds = x.n || [], rIds = x.r || [];
+  const byId = {};
+  DATA.words.forEach(w => { byId[w.id] = w; });
+  const gById = {};
+  grammarAll().forEach(g => { gById[g.id] = g; });
+
+  const block = (title, ids) => {
+    // 注意：filter 出来的还是 id，要再 map 成词条对象，不然 w.korean 全是 undefined
+    const ws = ids.map(id => byId[id]).filter(Boolean);
+    const gs = ids.map(id => gById[id]).filter(Boolean);
+    if (!ws.length && !gs.length) return '';
+    const parts = [];
+    if (ws.length) parts.push(ws.length + ' 词');
+    if (gs.length) parts.push(gs.length + ' 条语法');
+    return `<div class="sec-title" style="margin-top:16px">${title} · ${parts.join(' · ')}</div>
+      <div class="card">
+        ${ws.map(w => `<div class="row">
+          <div class="r-main click" data-entry="${w.id}">
+            <div class="r-title kr" style="font-size:16px">${esc(w.korean)}</div>
+            <div class="r-sub">${esc(w.chinese)}</div>
+          </div>
+          ${spk(URLS.word(w.id), 28, null, w.korean)}
+        </div>`).join('')}
+        ${gs.map(g => `<div class="row">
+          <div class="r-main click" data-go="grammar/${esc(g.id)}">
+            <div class="r-title kr" style="font-size:15px">${esc(g.form)}</div>
+            <div class="r-sub">${esc(g.meaning)}</div>
+          </div>
+          ${ICON.chev}
+        </div>`).join('')}
+      </div>`;
+  };
+
+  const wids = nIds.concat(rIds).filter(id => byId[id]);
+  const empty = !nIds.length && !rIds.length;
+  return `
+  <div class="sec-title" style="margin-top:16px">
+    ${esc(histLabel(k))}
+    <span style="font-weight:400;color:var(--muted);font-size:12px;margin-left:6px">${esc(k)}</span>
+  </div>
+  ${block('新学', nIds)}
+  ${block('复习', rIds)}
+  ${empty ? `<div class="empty"><div class="ic">∅</div><div class="t">这天没有记录</div></div>` : ''}
+  ${wids.length ? `<button class="btn btn-primary btn-block" style="margin-top:18px" data-histdrill="${esc(k)}">把这天的 ${wids.length} 个词再练一遍</button>` : ''}`;
+}
+
 function viewStats() {
   const days = [];
   for (let i = 13; i >= 0; i--) {
@@ -2599,6 +2734,17 @@ function viewStats() {
       <span>${learnedCount()} / ${curDeck() ? (curDeck().words || []).length : 0}</span>
     </div>
     <div class="bar" style="height:6px"><i style="width:${curDeck() && (curDeck().words || []).length ? Math.round(learnedCount() / curDeck().words.length * 100) : 0}%"></i></div>
+  </div>
+
+  <div class="sec-title">学习记录</div>
+  <div class="card">
+    <div class="row click" data-go="history">
+      <div class="r-main">
+        <div class="r-title">每天学了什么</div>
+        <div class="r-sub">按天回看新学与复习的词，能单独再练一遍</div>
+      </div>
+      <div class="r-val">${histDays().length} 天</div>${ICON.chev}
+    </div>
   </div>`;
 }
 
@@ -2657,6 +2803,7 @@ function viewSettings() {
     <div class="row click" data-go="note"><div class="r-main"><div class="r-title">我的笔记</div></div><div class="r-val">${Object.keys(DB.notes).length}</div>${ICON.chev}</div>
     <div class="row click" data-go="sent"><div class="r-main"><div class="r-title">收藏句子</div></div><div class="r-val">${Object.keys(DB.sentStar).length}</div>${ICON.chev}</div>
     <div class="row"><div class="r-main"><div class="r-title">桌面快捷键</div><div class="r-sub">1–4 选项 · 空格/回车 翻面与继续</div></div><div class="r-val">可用</div></div>
+    <div class="row click" data-go="history"><div class="r-main"><div class="r-title">学习记录</div><div class="r-sub">每天学了哪些词 · 可单独再练</div></div><div class="r-val">${histDays().length} 天</div>${ICON.chev}</div>
     <div class="row"><div class="r-main"><div class="r-title">本机进度</div><div class="r-sub">${persistLine()}</div></div><div class="r-val">${persistSize()}</div></div>
     <div class="row click" data-act="export"><div class="r-main"><div class="r-title">导出学习进度</div><div class="r-sub">下载 JSON，同时复制到剪贴板</div></div>${ICON.chev}</div>
     <div class="row click" data-act="restore"><div class="r-main"><div class="r-title">恢复学习进度</div><div class="r-sub">粘贴备份或选文件，本机已有的不覆盖</div></div>${ICON.chev}</div>
@@ -2775,6 +2922,14 @@ function bindView() {
   });
   document.querySelectorAll('[data-entry]').forEach(b => {
     b.onclick = () => go('entry', b.dataset.entry);
+  });
+
+  // 学习记录某一天的「再练一遍」：只排那天的词
+  document.querySelectorAll('[data-histdrill]').forEach(b => {
+    b.onclick = () => {
+      const x = (DB.hist || {})[b.dataset.histdrill] || {};
+      startSession('hist', (x.n || []).concat(x.r || []));
+    };
   });
 
   // 语法列表：等级筛选 + 搜索。都是就地过滤 DOM，不重新渲染，避免输入框失焦。
