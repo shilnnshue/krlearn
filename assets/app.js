@@ -130,6 +130,28 @@ function backupArchive() {
   } catch (e) {}
 }
 
+/* 主存档是空的、但上一版副本还在 —— 直接捞回来。
+   以前只写副本、从不读它：浏览器清一次站点数据（或写满了静默失败），
+   进度就真没了，而一份完好的副本就躺在旁边没人用。
+   注意：清空进度时必须把副本一起删掉，否则下次启动会「复活」被删的数据。 */
+function recoverFromBak() {
+  try {
+    const bak = localStorage.getItem(BKEY);
+    if (!bak) return false;
+    const cur = localStorage.getItem(SKEY);
+    if (cur) {
+      let o = null;
+      try { o = JSON.parse(cur); } catch (e) { o = null; }
+      const n = o ? Object.keys(o.progress || {}).length : 0;
+      if (n > 0) return false;        // 主存档里有进度，不用动
+    }
+    const b = JSON.parse(bak);
+    if (!b || !Object.keys(b.progress || {}).length) return false;
+    localStorage.setItem(SKEY, bak);
+    return true;
+  } catch (e) { return false; }
+}
+
 /* 合并两份进度表：同一条留「学得更靠后」的那份，其余原样并进来。
    整份覆盖会把本机刚学的抹掉，而备份常常是几天前从另一台设备导出的。 */
 function mergeProg(a, b) {
@@ -232,6 +254,69 @@ function openRestoreSheet() {
     r.readAsText(f);
   };
   setTimeout(() => { try { ta.focus(); } catch (e) {} }, 120);
+}
+
+/* 存档体检：把「进度存在哪儿、存了多少、副本还在不在」一次摊开。
+   用户说「学了单词一刷新就没了」时，九成不是存档写坏了，而是换了地址 ——
+   127.0.0.1 / localhost / 8766 端口 / 手机上用局域网 IP，每一个都是独立的一份存档。
+   光说「会丢」没用，得让他自己看见当前是哪个地址、里面有多少条。 */
+function openArchiveSheet() {
+  closeSheet();
+  const stat = k => {
+    try {
+      const raw = localStorage.getItem(k);
+      if (!raw) return { n: 0, g: 0, size: 0, at: 0 };
+      const o = JSON.parse(raw);
+      return {
+        n: Object.keys(o.progress || {}).length,
+        g: Object.keys(o.grammarDone || {}).length,
+        size: raw.length,
+        at: (o.meta && o.meta.updatedAt) || 0,
+      };
+    } catch (e) { return { n: 0, g: 0, size: 0, at: 0 }; }
+  };
+  const main = stat(SKEY), bak = stat(BKEY);
+  const kb = n => (n > 1024 ? (n / 1024).toFixed(1) + ' KB' : n + ' B');
+  const when = t => {
+    if (!t) return '—';
+    const d = new Date(t);
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  };
+  const host = location.host || '';
+  const isLocalhost = /^localhost/i.test(host);
+  const el = document.createElement('div');
+  el.id = 'sheet';
+  el.innerHTML = `
+  <div class="sh-mask" data-ar="close"></div>
+  <div class="sh-card">
+    <div class="sh-h"><b>存档体检</b><button class="tb-btn" data-ar="close" aria-label="关闭">${ICON.close}</button></div>
+    <div class="sh-sub">进度只存在「这一个网址 + 这一个浏览器」下面。下面这行就是当前的存档位置。</div>
+    <div class="ar-kv"><span>存档位置</span><b>${esc(location.origin)}</b></div>
+    <div class="ar-kv"><span>正式存档</span><b>${main.n} 词 · 语法 ${main.g} 条 · ${kb(main.size)}</b></div>
+    <div class="ar-kv"><span>本机副本</span><b>${bak.n} 词 · ${kb(bak.size)}</b></div>
+    <div class="ar-kv"><span>最后保存</span><b>${esc(when(main.at))}</b></div>
+    <div class="ar-kv"><span>能否写入</span><b style="color:${STORE_OK ? 'var(--ok)' : 'var(--warn)'}">${STORE_OK ? '可以' : '被浏览器拦住了'}</b></div>
+    ${isLocalhost ? `<div class="ar-warn">你现在用的是 <b>localhost</b>。它和 <b>127.0.0.1</b> 在浏览器眼里是两个不同的网站，各存各的进度 —— 换一个打开就会看到「进度没了」。固定用「启动.bat」打开的那个地址。</div>` : ''}
+    ${bak.n > main.n ? `<div class="ar-warn">副本里的进度比正式存档多 ${bak.n - main.n} 个词。浏览器可能清过正式存档。</div>
+      <div class="sh-row"><button class="btn btn-primary" data-ar="usebak">用副本恢复（${bak.n} 个词）</button></div>` : ''}
+    <div class="sh-tip">换手机、换浏览器、换端口（8765 → 8766）、换地址（本地 / github.io），都是另一份空存档。要搬过去用「设置 → 导出学习进度」。</div>
+  </div>`;
+  document.body.appendChild(el);
+  el.addEventListener('click', e => {
+    const t = e.target && e.target.closest ? e.target.closest('[data-ar]') : null;
+    if (!t) return;
+    const k = t.dataset.ar;
+    if (k === 'close') { closeSheet(); return; }
+    if (k === 'usebak') {
+      try {
+        const raw = localStorage.getItem(BKEY);
+        if (!raw) { toast('没有可用的副本'); return; }
+        localStorage.setItem(SKEY, raw);
+        load(); closeSheet(); render();
+        toast('已从副本恢复 ' + learnedCount() + ' 个词');
+      } catch (err) { toast('恢复失败'); }
+    }
+  });
 }
 
 /* 设置页那两行的文案：让「记忆到底存到哪了」看得见 */
@@ -531,6 +616,11 @@ window.__krLex = () => ({
   lemmas: LEX.lemma ? LEX.lemma.size : 0,
   has: word => lexLookup(word),
 });
+// 例句语法高亮的只读钩子：验收脚本用它确认「这条语法在这句里标到了哪几个字」
+window.__krHl = (form, sent) => {
+  const s = gMarkCharSpan(sent, form);
+  return s ? sent.slice(s[0], s[1]) : null;
+};
 
 document.addEventListener('click', e => {
   // 例句里的可点词：只弹词卡，不触发整句朗读
@@ -766,6 +856,14 @@ function viewHome() {
   const gAll = DATA.grammar || [];
   const gLearned = gAll.filter(g => gSeen(g)).length;
 
+  // 主按钮得名副其实。以前它是「有到期复习就先复习」，于是纯背/学新词的人
+  // 一点「开始背词」出来的全是旧词，当然觉得「这不就是复习模式」。
+  const pureMode = DB.settings.mode === 'pure';
+  const pureN = Math.min(nr, 20);
+  const startLabel = pureMode
+    ? (pureN > 0 ? '开始背词 · 纯背 ' + pureN + ' 个新词' : (due > 0 ? '开始复习 · 到期 ' + due + ' 个' : '今天的任务完成了'))
+    : (nr > 0 ? '开始背词 · 新学 ' + nr + ' 个' : (due > 0 ? '开始复习 · 到期 ' + due + ' 个' : '今天的任务完成了'));
+
   return `
   <div class="hero">
     <div class="deck-name">${esc(d ? d.name : '未选择词本')}　·　${esc(d ? d.type : '')}</div>
@@ -783,7 +881,7 @@ function viewHome() {
     </div>
   </div>
 
-  <div class="persist-line${STORE_OK ? '' : ' bad'}" data-go="${STORE_OK ? 'settings' : 'settings'}">
+  <div class="persist-line${STORE_OK ? '' : ' bad'}" data-act="archinfo">
     ${STORE_OK
       ? esc(persistLine())
       : '⚠ 这台浏览器不允许保存进度 —— 刷新就会从头再来（无痕模式？站点数据被禁？）'}
@@ -802,7 +900,8 @@ function viewHome() {
     </button>`;
   })()}
 
-  <button class="btn btn-primary btn-block mainbtn" data-act="start">开始背词</button>
+  <button class="btn btn-primary btn-block mainbtn" data-act="start">${startLabel}</button>
+  ${due > 0 && nr > 0 ? `<div class="start-hint">另有 ${due} 个到期的复习，点上面「等待复习」单独练</div>` : ''}
 
   <div class="quick">
     <button class="btn btn-ghost" data-act="pure">纯背模式</button>
@@ -881,14 +980,16 @@ function startSession(kind, list, startAt) {
   else if (kind === 'test') q = shuffle(deckWords()).slice(0, Math.min(10, deckWords().length));
   else if (kind === 'wrong') q = deckWords().filter(w => { const p = DB.progress[w.id]; return p && p.wrong > 0; });
   else if (kind === 'pure') {
-    const f = freshWords();
-    if (f.length) q = f.slice(0, Math.max(newRemain(), Math.min(20, f.length)));
+    // 纯背也是「学新词」，要认每日额度。以前这里 Math.max(newRemain(), 20) 兜底，
+    // 额度用完了还硬塞 20 个新词 —— 「今日新学」能一直涨过上限，看着像没在算。
+    const lim = Math.min(newRemain(), 20);
+    if (lim > 0) q = freshWords().slice(0, lim);
     else {
-      // 以前这里 fresh 和 due 都空了就 shuffle(整个词本) —— 学完再点纯背，
-      // 会原样重播一遍刚学过的词，看着就像「进度根本没记住」。现在只给到期的。
+      // 新词额度用完了就只给到期的。绝不 shuffle 整个词本 —— 那等于把刚背过的原样重播，
+      // 用户感知就是「背了半天还是这批词」。
       q = dueWords();
       if (!q.length) {
-        toast('「' + (curDeck() ? curDeck().name : '这个词本') + '」都学过了 · 现在没有到期的');
+        toast('「' + (curDeck() ? curDeck().name : '这个词本') + '」今天的新词额度用完了 · 设置里能调高');
         return;
       }
     }
@@ -1121,14 +1222,17 @@ function renderStudy() {
   const box = $('#study-wrap');
   const total = Ses.queue.length;
   const pct = total ? Math.round(Ses.i / total * 100) : 0;
+  // 走到结算页时 Ses.i 已经等于 total，直接 i+1 会写成「3 / 2」。
+  const stepNo = Ses.phase === 'result' ? total : Math.min(Ses.i + 1, total);
 
   const canTgl = Ses.kind !== 'test' && Ses.kind !== 'pure';
   const top = `
   <div class="study-top">
     <button class="tb-btn" data-ses="close">${ICON.close}</button>
     <div class="prog"><div class="bar"><i style="width:${pct}%"></i></div></div>
-    ${canTgl ? `<button class="mode-chip" data-mode-tgl="1" title="点一下切换">${DB.settings.mode === 'quick' ? '快速' : '经典'}</button>` : ''}
-    <div style="font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums;flex-shrink:0">${Ses.i + 1} / ${total}</div>
+    ${canTgl ? `<button class="mode-chip" data-mode-tgl="1" title="点一下切换">${DB.settings.mode === 'quick' ? '快速' : '经典'}</button>`
+      : (Ses.kind === 'pure' ? '<span class="mode-chip static" title="纯背：翻面就算过了一遍，不测验">纯背</span>' : '')}
+    <div style="font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums;flex-shrink:0">${stepNo} / ${total}</div>
   </div>`;
 
   let body = '';
@@ -1348,8 +1452,28 @@ function renderResult() {
   const s = Ses.stats;
   const wrongIds = resultWrongIds();
   const total = s.right + s.wrong;
-  const skipped = Math.max(0, Ses.queue.length - total);
   const pct = total ? Math.round(s.right / total * 100) : 0;
+
+  // 纯背不判对错（每张都算过），显示「正确率 100%」纯属误导。
+  // 换成这一轮到底新学了几个、复习了几个 —— 这才是用户想确认的东西。
+  if (Ses.kind === 'pure') {
+    const newN = s.newN || 0, revN = s.revN || 0;
+    return `
+  <div class="study-body" style="justify-content:center;justify-content:safe center;text-align:center">
+    <div style="font-size:54px;font-weight:650;letter-spacing:-.03em;color:var(--accent)">${total}</div>
+    <div style="color:var(--muted);font-size:13.5px;letter-spacing:.08em;margin-top:6px">这一轮过了 ${total} 个词</div>
+    <div class="stat-grid" style="margin-top:30px">
+      <div class="sg card"><div class="n" style="color:var(--accent)">${newN}</div><div class="l">新学</div></div>
+      <div class="sg card"><div class="n">${revN}</div><div class="l">复习</div></div>
+    </div>
+    <div style="margin-top:22px;font-size:12.5px;line-height:1.75;color:var(--muted)">
+      纯背不判对错，翻过就算过了一遍。<br>这些词的下次复习时间已经排好了，到日子会自己回来。
+    </div>
+    <button class="btn btn-primary btn-block mainbtn" data-ses="close">完成</button>
+  </div>`;
+  }
+
+  const skipped = Math.max(0, Ses.queue.length - total);
   return `
   <div class="study-body" style="justify-content:center;justify-content:safe center;text-align:center">
     <div style="font-size:54px;font-weight:650;letter-spacing:-.03em;color:var(--accent)">${pct}%</div>
@@ -1371,11 +1495,13 @@ function bindStudy() {
   box.querySelectorAll('[data-act]').forEach(b => {
     b.onclick = () => {
       const a = b.dataset.act;
-      if (a === 'flip') {
-        if (Ses.kind === 'pure') markPure();
-        Ses.phase = 'back'; renderStudy(); autoReadBack(Ses.cur);
+      if (a === 'flip') { flipToBack(); }
+      if (a === 'next-pure') {
+        // 兜底：万一这一张是从别的路径翻到背面的（手势、旧缓存页面），
+        // 也不能让它在「下一个」时被白白跳过。
+        if (!Ses.marked) markPure();
+        Ses.i++; nextCard();
       }
-      if (a === 'next-pure') { Ses.i++; nextCard(); }
       // 以前传 0，可 FSRS 的 Again 是 1：rating 0 取不到排期，等于「什么都没发生」，
       // 还会走到 grade() 里 else 分支把错题计数减 1。点「不认识」必须按 Again 算。
       if (a === 'unknown') { answer(R.Again); }
@@ -1419,7 +1545,7 @@ function bindStudy() {
       if (card.dataset.lp === '1') { card.dataset.lp = ''; return; }
       if (card.dataset.flip !== '1') return;
       if (tapT) { clearTimeout(tapT); tapT = null; fire(); return; }
-      tapT = setTimeout(() => { tapT = null; Ses.phase = 'back'; renderStudy(); autoReadBack(Ses.cur); }, 230);
+      tapT = setTimeout(() => { tapT = null; flipToBack(); }, 230);
     });
     card.addEventListener('dblclick', e => {
       if (e.target.closest('[data-play]')) return;
@@ -1572,7 +1698,20 @@ function markPure() {
   grade(w.id, R.Good);
   bumpLog(isNew ? 'new' : 'review', w.id);
   Ses.stats.right++;
+  Ses.stats.newN = (Ses.stats.newN || 0) + (isNew ? 1 : 0);
+  Ses.stats.revN = (Ses.stats.revN || 0) + (isNew ? 0 : 1);
   Ses.marked = true;
+}
+
+/* 翻到背面。纯背模式下「翻面」就等于「这一张过了一遍」——
+   以前只有点「翻面看释义」那个按钮才调 markPure()，可卡片上明写着「轻点翻面」，
+   绝大多数人是点卡片翻的，于是整轮下来一条进度都没记，下次当然还是同一批词。 */
+function flipToBack() {
+  if (Ses.phase !== 'front') return;
+  if (Ses.kind === 'pure') markPure();
+  Ses.phase = 'back';
+  renderStudy();
+  autoReadBack(Ses.cur);
 }
 
 function answer(rating) {
@@ -2088,11 +2227,114 @@ function lemmaEntry(lemma) {
   return DATA.koMap[lemma] || null;
 }
 
-function exSentenceHtml(sent) {
+/* ---------- 例句里把「这条语法」标出来 ----------
+   grammar.json 的例句没有标注哪一段是这条语法，只能从 form 反推：
+   -고 싶다 → 去掉可选项 (으)、按 / 拆开、再去掉词尾 다/요，得到能落在句子里的干（싶）。
+   然后在句子里找**最后一次**出现（韩语谓语在句尾），把命中的词打上 g-hl。
+   多词语法（-(으)ㄹ 수 있다）会退化成取后半截（수 있다 / 수 있），
+   否则永远匹配不到活用后的「할 수 있어요」。 */
+function gMarkNeedles(form) {
+  const out = [];
+  const add = v => {
+    v = String(v == null ? '' : v).trim().replace(/^[-–—+]+/, '').replace(/[-–—+]+$/, '').trim();
+    if (v && out.indexOf(v) < 0) out.push(v);
+  };
+  const expand = s => {
+    const m = s.match(/\(([^)]+)\)/);
+    if (!m) return [s];
+    const head = s.slice(0, m.index), tail = s.slice(m.index + m[0].length);
+    return expand(head + m[1] + tail).concat(expand(head + tail));
+  };
+  const base = String(form || '').replace(/^[-–—\s]+/, '');
+  expand(base).forEach(v => {
+    // 「안 + 动词」这种：加号两边各自也是候选
+    v.split('+').forEach(seg => {
+      seg.split('/').forEach(p => {
+        p = p.trim();
+        if (!p) return;
+        const chunks = p.split(/\s+/).filter(Boolean);
+        for (let i = 0; i < chunks.length; i++) {
+          const w = chunks.slice(i).join(' ');
+          add(w);
+          add(w.replace(/(다|요)$/, ''));                              // 싶다 → 싶
+          const noOpt = w.replace(/^[(（]?[으]?[)）]?\s*/, '');          // (으)ㄹ수록 → ㄹ수록
+          add(noOpt);
+          add(noOpt.replace(/^[ㄱ-ㅎ]/, ''));                           // ㄹ수록 → 수록
+          add(w.replace(/^[ㄱ-ㅎ]/, ''));                               // ㅂ니다 → 니다
+          add(w.replace(/^[은는이가]/, ''));                            // 는다기에 → 다기에
+        }
+      });
+    });
+  });
+  // 兜底：长针都不中时退到更短的尾巴（일쑤이다 → 일쑤、-기 일쑤이다 → 일쑤）。
+  // 排在最后，只有前面全落空才会用到，不会抢掉更精确的匹配。
+  const extra = [];
+  out.forEach(v => {
+    for (let n = v.length - 1; n >= 2; n--) extra.push(v.slice(-n));
+  });
+  return out.concat(extra).filter((v, i, a) => a.indexOf(v) === i).sort((a, b) => b.length - a.length);
+}
+
+/* 返回命中语法的字符区间 [起, 止)；找不到就 null（宁可不标，也不乱标）。
+   不用「词下标」是因为切词表是给点词用的，粒度跟语法对不上：
+   배울수록 会被切成 배 / 울 / 수 / 록，按词标只能标到「수」。
+   所以这里算字符位置，再往两边扩到整词（韩语的词尾是黏在词干上的）。 */
+function gMarkCharSpan(sent, form) {
+  const needles = gMarkNeedles(form);
+  for (let k = 0; k < needles.length; k++) {
+    const nd = needles[k];
+    let at = -1, from = 0;
+    while (true) {
+      const i = sent.indexOf(nd, from);
+      if (i < 0) break;
+      at = i; from = i + 1;          // 取最后一次出现：韩语谓语在句尾
+    }
+    if (at < 0) continue;
+    let a = at, b = at + nd.length;
+    // 往左扩到这个空格词的开头、往右扩到结尾，把词干一起带上
+    while (a > 0 && !/\s/.test(sent[a - 1])) a--;
+    while (b < sent.length && !/\s/.test(sent[b])) b++;
+    while (b > a && /[.,?!。，？！~…"'”’)\]]/.test(sent[b - 1])) b--;
+    const solid = sent.replace(/\s/g, '').length;
+    if (!solid || (b - a) >= solid) continue;   // 整句都标 = 没标，换下一根针
+    return [a, b];
+  }
+  return null;
+}
+
+function exSentenceHtml(sent, markForm) {
   if (!LEX.map) return esc(sent);
-  return splitKo(sent).map(p => p.t === 'word'
-    ? `<b class="kw" data-kw="${esc(p.lemma)}" data-kwform="${esc(p.s)}">${esc(p.s)}</b>`
-    : esc(p.s)).join('');
+  const parts = splitKo(sent);
+  const span = markForm ? gMarkCharSpan(sent, markForm) : null;
+  const kwHtml = (p, text, on) =>
+    `<b class="kw${on ? ' g-hl' : ''}" data-kw="${esc(p.lemma)}" data-kwform="${esc(text)}">${esc(text)}</b>`;
+  if (!span) {
+    return parts.map(p => p.t === 'word' ? kwHtml(p, p.s, false) : esc(p.s)).join('');
+  }
+  const out = [];
+  let pos = 0;
+  parts.forEach(p => {
+    const s = p.s, from = pos, to = pos + s.length;
+    pos = to;
+    if (to <= span[0] || from >= span[1]) {      // 完全在区间外
+      out.push(p.t === 'word' ? kwHtml(p, s, false) : esc(s));
+      return;
+    }
+    // 和区间有交叠：按区间边界切开，这样高亮是一段连续的字，不会被切词切碎
+    const cuts = [0];
+    if (span[0] > from && span[0] < to) cuts.push(span[0] - from);
+    if (span[1] > from && span[1] < to) cuts.push(span[1] - from);
+    cuts.push(s.length);
+    for (let i = 0; i < cuts.length - 1; i++) {
+      const seg = s.slice(cuts[i], cuts[i + 1]);
+      if (!seg) continue;
+      const sgFrom = from + cuts[i];
+      const on = sgFrom >= span[0] && sgFrom + seg.length <= span[1];
+      if (p.t === 'word') out.push(kwHtml(p, seg, on));
+      else out.push(on ? `<span class="g-hl raw">${esc(seg)}</span>` : esc(seg));
+    }
+  });
+  return out.join('');
 }
 
 /* ---------- 已学会 ---------- */
@@ -2265,7 +2507,7 @@ function viewGrammarDetail(id) {
     <div class="ex-item" data-play="${esc(URLS.gex(g.id, i + 1))}">
       <div class="ex-top">
         <div style="flex:1">
-          <div class="ex-ko kr">${exSentenceHtml(e.kr)}</div>
+          <div class="ex-ko kr">${exSentenceHtml(e.kr, g.form)}</div>
           <div class="ex-zh">${esc(e.zh)}</div>
         </div>
         ${spk(URLS.gex(g.id, i + 1), 28, null, e.kr)}
@@ -2524,7 +2766,7 @@ function gBackHtml(g) {
         ${g.ex.map((e, i) => `
         <div class="grev-ex" data-play="${esc(URLS.gex(g.id, i + 1))}">
           <div style="flex:1">
-            <div class="grev-ko kr">${exSentenceHtml(e.kr)}</div>
+            <div class="grev-ko kr">${exSentenceHtml(e.kr, g.form)}</div>
             <div class="grev-zh">${esc(e.zh)}</div>
           </div>
           ${spk(URLS.gex(g.id, i + 1), 26, null, e.kr)}
@@ -3030,7 +3272,7 @@ function viewSettings() {
     <div class="row click" data-go="sent"><div class="r-main"><div class="r-title">收藏句子</div></div><div class="r-val">${Object.keys(DB.sentStar).length}</div>${ICON.chev}</div>
     <div class="row"><div class="r-main"><div class="r-title">桌面快捷键</div><div class="r-sub">1–4 选项 · 空格/回车 翻面与继续</div></div><div class="r-val">可用</div></div>
     <div class="row click" data-go="history"><div class="r-main"><div class="r-title">学习记录</div><div class="r-sub">每天学了哪些词 · 可单独再练</div></div><div class="r-val">${histDays().length} 天</div>${ICON.chev}</div>
-    <div class="row"><div class="r-main"><div class="r-title">本机进度</div><div class="r-sub">${persistLine()}</div></div><div class="r-val">${persistSize()}</div></div>
+    <div class="row click" data-act="archinfo"><div class="r-main"><div class="r-title">存档体检</div><div class="r-sub">${persistLine()}</div></div><div class="r-val">${persistSize()}</div>${ICON.chev}</div>
     <div class="row click" data-act="export"><div class="r-main"><div class="r-title">导出学习进度</div><div class="r-sub">下载 JSON，同时复制到剪贴板</div></div>${ICON.chev}</div>
     <div class="row click" data-act="restore"><div class="r-main"><div class="r-title">恢复学习进度</div><div class="r-sub">粘贴备份或选文件，本机已有的不覆盖</div></div>${ICON.chev}</div>
     <div class="row click" data-act="reset"><div class="r-main"><div class="r-title" style="color:var(--warn)">清空全部进度</div><div class="r-sub">不可恢复</div></div>${ICON.chev}</div>
@@ -3255,11 +3497,13 @@ function bindView() {
     b.onclick = () => {
       const a = b.dataset.act;
       if (a === 'start') {
+        // 「开始背词」= 学新词。复习单独走「等待复习」那个格子（也支持长按顺延）。
+        // 以前这里是「有到期就先复习」，用户点了满屏旧词，直接判定成复习模式。
         const m = DB.settings.mode;
         if (m === 'pure') startSession('pure');
-        else if (dueWords().length) startSession('review');
         else if (newRemain() > 0) startSession('new');
-        else toast('今天的学习任务已完成');
+        else if (dueWords().length) startSession('review');
+        else toast('今天的新词学完了 · 也没有到期的复习');
       }
       if (a === 'review') {
         if (b.dataset.lp === '1') { b.dataset.lp = ''; return; }
@@ -3286,9 +3530,12 @@ function bindView() {
       if (a === 'import') { const f = $('#file-import'); if (f) f.click(); }
       if (a === 'export') doExport();
       if (a === 'restore') openRestoreSheet();
+      if (a === 'archinfo') openArchiveSheet();
       if (a === 'reset') {
         if (confirm('确定清空所有学习进度、笔记与统计？此操作不可恢复。')) {
-          localStorage.removeItem(SKEY); DB = JSON.parse(JSON.stringify(DEFAULTS));
+          localStorage.removeItem(SKEY);
+          localStorage.removeItem(BKEY);   // 副本一起删，否则下次启动会被「复活」
+          DB = JSON.parse(JSON.stringify(DEFAULTS));
           save(); applyTheme(); go('home'); toast('已重置');
         }
       }
@@ -3677,8 +3924,10 @@ function rescueArchive() {
 async function boot() {
   storeSelfTest();          // 先确认这台浏览器到底能不能存东西
   rescueArchive();
-  backupArchive();          // 先把上一版存档留一份，再读
+  const recovered = recoverFromBak();   // 主存档空了但副本还在 → 先捞回来
+  backupArchive();          // 再把当前这版留一份
   load(); applyTheme();
+  if (recovered) toast('已从本机副本恢复学习进度');
   watchOtherTabs();         // 别让另一个标签页的旧内存覆盖刚背的进度
   try {
     const [L, W, D, C, LM, G, GX] = await Promise.all([

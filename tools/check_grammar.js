@@ -259,8 +259,45 @@ const BASE = 'http://127.0.0.1:8765/index.html';
   }
   console.log('  → 已学会断言：', doneBad ? ('FAIL（' + doneBad + ' 项）') : 'PASS');
 
+  // ---- 例句里「这条语法」要高亮 ----
+  // 用户要的是句子里的语法部分上色，不是给栏目/入口换个颜色。
+  let hlBad = 0;
+  await nav('grammar/g001');          // -고 싶다
+  const hlBoxes = [...doc.querySelectorAll('.g-card .ex-ko')];
+  const hlWords = [...doc.querySelectorAll('.g-card .ex-ko .g-hl')];
+  const hlTexts = hlWords.map(x => x.textContent);
+  console.log('  g001 例句高亮：' + hlWords.length + ' 处 -> ' + (hlTexts.join(' / ') || '(无)'));
+  if (!hlWords.length) { hlBad++; console.log('    ✗ 例句里没有高亮'); }
+  const hlPer = hlBoxes.map(b => [...b.querySelectorAll('.g-hl')].map(x => x.textContent).join(''));
+  console.log('  每句标出的片段：' + (hlPer.join(' | ') || '(无)'));
+  if (!hlPer.length || hlPer.some(t => !/싶/.test(t))) {
+    hlBad++; console.log('    ✗ 高亮没落在「…고 싶어요」上：' + hlPer.join(' | '));
+  }
+  const perEx = hlBoxes.map(b => b.querySelectorAll('.g-hl').length);
+  console.log('  每句高亮段数：' + perEx.join(','));
+  if (perEx.some(n => n === 0)) { hlBad++; console.log('    ✗ 有例句没标到'); }
+  // 整句都高亮 = 没标。只数「词」那一层，空格那些 raw 段不算
+  if (hlBoxes.some(b => {
+    const kws = b.querySelectorAll('.kw').length;
+    return kws > 0 && kws === b.querySelectorAll('.kw.g-hl').length;
+  })) {
+    hlBad++; console.log('    ✗ 整句都被标了，等于没标');
+  }
+  // 高亮里的词块还得能点（raw 段本来就不是词，不查）
+  if ([...doc.querySelectorAll('.g-card .ex-ko .kw.g-hl')].some(x => !x.dataset.kw)) {
+    hlBad++; console.log('    ✗ 高亮块丢了 data-kw');
+  }
+
+  // 换一条语法，高亮位置要跟着变
+  await nav('grammar/g100');          // -건만
+  const hl2 = [...doc.querySelectorAll('.g-card .ex-ko .g-hl')].map(x => x.textContent);
+  console.log('  g100 例句高亮：' + (hl2.join(' / ') || '(无)'));
+  if (!hl2.length) { hlBad++; console.log('    ✗ 换一条语法就没有高亮了'); }
+  else if (hl2.join('') === hlTexts.join('')) { hlBad++; console.log('    ✗ 高亮没跟着语法走'); }
+  console.log('  → 例句语法高亮断言：', hlBad ? ('FAIL（' + hlBad + ' 项）') : 'PASS');
+
   console.log('\nJS 错误：', errs.length ? errs.slice(0, 3) : '无');
-  const ok = !errs.length && !bad && !kwBad && !doneBad && !linkBad;
+  const ok = !errs.length && !bad && !kwBad && !doneBad && !linkBad && !hlBad;
   console.log('RESULT:', ok ? 'PASS' : 'FAIL');
   dom.window.close();
   process.exit(ok ? 0 : 1);

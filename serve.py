@@ -82,6 +82,17 @@ def probe_alive(port, timeout=0.6):
         return False
 
 
+def probe_any(start=BASE_PORT, span=30):
+    """在整个端口段里找「已经在跑的自己」。
+    只看 8765 是不够的：如果某次 8765 被别的程序占着，程序会落到 8766；
+    下次再启动时 8765 又空了，就会在 8765 起第二个实例 —— 两个 origin，
+    用户之前背的词看起来「全丢了」。所以必须先扫一遍全段。"""
+    for p in range(start, start + span):
+        if probe_alive(p):
+            return p
+    return None
+
+
 def port_free(p):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.settimeout(0.35)
@@ -126,8 +137,9 @@ def main():
         return 2
 
     # ---- 已经在跑：不再起第二个，直接把浏览器指过去 ----
-    if probe_alive(BASE_PORT):
-        url = 'http://127.0.0.1:%d/index.html' % BASE_PORT
+    alive = probe_any()
+    if alive:
+        url = 'http://127.0.0.1:%d/index.html' % alive
         say()
         say('  程序已经在运行了，正在为你重新打开页面：')
         say('  %s' % url)

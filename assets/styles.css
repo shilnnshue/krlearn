@@ -13,6 +13,10 @@
   --accent-ink: #FFFFFF;
   --warn: #B4442E;
   --ok: #2F6B4A;
+  /* 例句里「这条语法」的高亮色。故意不跟主题色走 —— 它要在一句话里跳出来，
+     跟着 accent 变的话，切到赭石/靛蓝时就糊成一片了。 */
+  --hl: #A8461C;
+  --hl-soft: #FAEBE1;
   --radius: 18px;
   --radius-sm: 11px;
   --shadow: 0 1px 2px rgba(25,25,23,.04), 0 8px 24px -12px rgba(25,25,23,.10);
@@ -36,6 +40,8 @@
   --muted: #6E6E68;
   --line: #2C2C30;
   --line-2: #26262A;
+  --hl: #E9A279;
+  --hl-soft: #38251A;
   --accent-soft: #24322D;
   --accent-ink: #10120F;
   --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px -12px rgba(0,0,0,.5);
@@ -230,6 +236,11 @@ input { font-family: inherit; font-size: inherit; }
 .stat2 .s.zero .n { color: var(--muted); }
 
 .mainbtn { margin-top: 14px; height: 54px; font-size: 16px; border-radius: 15px; }
+/* 主按钮下面那行小字：说明还有多少到期的复习没混进来 */
+.start-hint {
+  margin-top: 9px; text-align: center; font-size: 12px; line-height: 1.5;
+  color: var(--muted);
+}
 
 /* 「上次背到第 N 个 · 接着来」——比主按钮轻一档，但比普通 ghost 显眼 */
 .resume-btn {
@@ -266,6 +277,9 @@ input { font-family: inherit; font-size: inherit; }
 }
 .mode-chip:hover { border-color: color-mix(in srgb, var(--accent) 34%, transparent); }
 .mode-chip::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+/* 纯背没有「切模式」的意思，只是一块状态牌，别让它看起来能点 */
+.mode-chip.static { cursor: default; border-color: transparent; }
+.mode-chip.static:hover { border-color: transparent; }
 .bar { height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; transition: width .3s ease; }
 .study-body {
@@ -733,6 +747,19 @@ input { font-family: inherit; font-size: inherit; }
 }
 .ex-ko .kw:hover, .grev-ko .kw:hover, .sent-box .ko .kw:hover, .q-stem .big .kw:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .ex-ko .kw:active, .grev-ko .kw:active, .sent-box .ko .kw:active, .q-stem .big .kw:active { background: var(--accent-soft); }
+/* 例句里「这条语法」落在哪几个字上：底色 + 下划线，扫一眼就能对上 form。
+   高亮可能被切成几段（点词用的 .kw + 词间空格），所以不加左右 padding / margin，
+   让相邻几段的底色连成一片；圆角也去掉，否则接缝处会出现缺口。 */
+.ex-ko .g-hl, .grev-ko .g-hl {
+  color: var(--hl);
+  background: var(--hl-soft);
+  border-bottom: 1px solid var(--hl);
+  border-radius: 0;
+  padding: 1px 0;
+  font-weight: 600;
+}
+.ex-ko .g-hl:hover, .grev-ko .g-hl:hover { color: var(--hl); border-bottom-color: var(--hl); }
+.ex-ko .g-hl:active, .grev-ko .g-hl:active { background: color-mix(in srgb, var(--hl) 20%, var(--hl-soft)); }
 /* 正在查看的那个词：底色实心，一眼能对上浮层说的是哪个词 */
 .ex-ko .kw.on, .grev-ko .kw.on, .sent-box .ko .kw.on, .q-stem .big .kw.on {
   color: var(--accent-ink); background: var(--accent);
@@ -1113,6 +1140,20 @@ input { font-family: inherit; font-size: inherit; }
 #sheet .sh-row { display: flex; gap: 10px; margin-top: 12px; }
 #sheet .sh-row .btn { flex: 1; }
 #sheet .sh-tip { font-size: 11.5px; line-height: 1.75; color: var(--muted); margin-top: 12px; }
+/* 存档体检的键值行 */
+#sheet .ar-kv {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 14px;
+  padding: 9px 0; border-bottom: 1px solid var(--line-2); font-size: 13px;
+}
+#sheet .ar-kv:last-of-type { border-bottom: none; }
+#sheet .ar-kv span { color: var(--muted); flex-shrink: 0; }
+#sheet .ar-kv b { color: var(--text); font-weight: 600; text-align: right; word-break: break-all; }
+#sheet .ar-warn {
+  margin-top: 12px; padding: 10px 12px; border-radius: 10px;
+  background: var(--hl-soft); color: var(--hl);
+  font-size: 12px; line-height: 1.7;
+}
+#sheet .ar-warn b { font-weight: 700; }
 @media (max-width: 560px) {
   /* iOS 上输入框小于 16px 一聚焦就整页放大，这里顶到 16 */
   #sheet .sh-ta { font-size: 16px; }

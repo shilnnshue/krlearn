@@ -6,7 +6,7 @@ const path = require('path');
 const BASE = 'http://127.0.0.1:8765/index.html';
 const SKEY = 'krlearn.v1';
 
-const boot = async (seed) => {
+const boot = async (seed, bak) => {
   const errs = [];
   const vc = new VirtualConsole();
   vc.on('jsdomError', e => errs.push('jsdomError: ' + (e.message || e)));
@@ -14,6 +14,7 @@ const boot = async (seed) => {
     runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true, virtualConsole: vc,
     beforeParse(win) {
       try { win.localStorage.clear(); } catch (e) {}
+      if (bak) win.localStorage.setItem(SKEY + '.bak', bak);
       if (seed) win.localStorage.setItem(SKEY, seed);
       win.fetch = (u, o) => fetch(new URL(u, BASE).href, o);
       win.HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
@@ -217,6 +218,50 @@ const boot = async (seed) => {
   if (cf) { cf.click(); await wait3(400); }
   ok('第五轮没有 JS 报错', s3.errs.length === 0, s3.errs.slice(0, 2).join(' | '));
   w3.close();
+
+  // ---------- 第六轮：正式存档被清空，副本还在 → 自动捞回来 ----------
+  // 用户说「学了单词一刷新就没了」。浏览器清一次站点数据、或者写满静默失败，
+  // 主键就空了 —— 而一份完好的副本一直躺在 krlearn.v1.bak 里没人用。
+  console.log('\n== 第六轮：主存档空了，副本还在 ==');
+  const good = JSON.stringify({
+    settings: { deck: 'yonsei1', newPerDay: 20 },
+    progress: {
+      w0001: { ko: '먹다', due: Date.now() + 86400000, stability: 5, difficulty: 5, elapsed_days: 0, scheduled_days: 2, reps: 2, lapses: 0, state: 2, last_review: Date.now() - 3600000, mastered: false, starred: false, wrong: 0 },
+      w0002: { ko: '가다', due: Date.now() + 86400000, stability: 5, difficulty: 5, elapsed_days: 0, scheduled_days: 2, reps: 2, lapses: 0, state: 2, last_review: Date.now() - 3600000, mastered: false, starred: false, wrong: 0 },
+      w0003: { ko: '오다', due: Date.now() + 86400000, stability: 5, difficulty: 5, elapsed_days: 0, scheduled_days: 2, reps: 2, lapses: 0, state: 2, last_review: Date.now() - 3600000, mastered: false, starred: false, wrong: 0 }
+    },
+    log: {}, hist: {}, notes: {}, sentStar: {}, grammarDone: {}, gprog: {}
+  });
+  let s4 = await boot(JSON.stringify({ settings: { deck: 'yonsei1', newPerDay: 20 }, progress: {} }), good);
+  let w4 = s4.win, q4 = s4.q, wait4 = s4.wait;
+  await wait4(600);
+  const rec = JSON.parse(w4.localStorage.getItem(SKEY) || '{}');
+  ok('主存档是空壳、副本有 3 个词 → 启动时自动恢复', Object.keys(rec.progress || {}).length === 3,
+    '现在 ' + Object.keys(rec.progress || {}).length + ' 条');
+  const recTxt = (q4('.deck-prog') || {}).textContent.replace(/\s+/g, ' ').trim();
+  ok('恢复后首页认得出 3 个', /^3\s*\//.test(recTxt), recTxt);
+  ok('提示了「已从本机副本恢复」', /副本/.test(((q4('#toast') || {}).textContent || '')));
+  ok('第六轮没有 JS 报错', s4.errs.length === 0, s4.errs.slice(0, 2).join(' | '));
+  w4.close();
+
+  // ---------- 第七轮：清空进度要把副本一起删掉 ----------
+  console.log('\n== 第七轮：清空进度后副本不复活 ==');
+  let s5 = await boot(good, good);
+  let w5 = s5.win, q5 = s5.q, wait5 = s5.wait;
+  w5.confirm = () => true;
+  w5.location.hash = '#settings'; w5.dispatchEvent(new w5.Event('hashchange'));
+  await wait5(500);
+  const resetBtn = q5('[data-act="reset"]');
+  ok('设置页有「清空全部进度」', !!resetBtn);
+  if (resetBtn) {
+    resetBtn.click();
+    await wait5(500);
+    const afterReset = JSON.parse(w5.localStorage.getItem(SKEY) || '{}');
+    ok('清空后正式存档没有进度', Object.keys(afterReset.progress || {}).length === 0);
+    ok('清空后副本也删掉了（否则下次启动会复活）', !w5.localStorage.getItem(SKEY + '.bak'));
+  }
+  ok('第七轮没有 JS 报错', s5.errs.length === 0, s5.errs.slice(0, 2).join(' | '));
+  w5.close();
 
   console.log('\n' + (bad ? ('✗ ' + bad + ' 条不通过') : '✓ 学习记忆全部通过'));
   process.exit(bad ? 1 : 0);
