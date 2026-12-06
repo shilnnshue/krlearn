@@ -124,7 +124,7 @@ function applyRestore(obj) {
   const rh = obj.hist || {};
   Object.keys(rh).forEach(d => {
     const cur = DB.hist[d] = DB.hist[d] || { n: [], r: [] };
-    ['n', 'r'].forEach(k => {
+    ['n', 'r', 'w'].forEach(k => {
       cur[k] = cur[k] || [];
       (rh[d][k] || []).forEach(id => { if (cur[k].indexOf(id) < 0) cur[k].push(id); });
     });
@@ -313,16 +313,21 @@ function learnedCount() {
 function masteredCount() {
   return deckWords().filter(w => { const p = DB.progress[w.id]; return p && p.mastered; }).length;
 }
-function bumpLog(kind, id) {
+function bumpLog(kind, id, miss) {
   const t = todayStr();
   DB.log[t] = DB.log[t] || { new: 0, review: 0 };
   DB.log[t][kind] = (DB.log[t][kind] || 0) + 1;
   // 顺带记下「今天具体学了哪些」：学习记录页要按天回看，光有数量回看不了。
+  // miss = 这一题答错了/不认识，单独记一份，方便「只练这天错的」。
   if (id) {
     DB.hist = DB.hist || {};
-    const h = DB.hist[t] = DB.hist[t] || { n: [], r: [] };
+    const h = DB.hist[t] = DB.hist[t] || { n: [], r: [], w: [] };
     const arr = h[kind === 'new' ? 'n' : 'r'] = h[kind === 'new' ? 'n' : 'r'] || [];
     if (arr.indexOf(id) < 0) arr.push(id);       // 同一天同一个词只记一次
+    if (miss) {
+      h.w = h.w || [];
+      if (h.w.indexOf(id) < 0) h.w.push(id);
+    }
   }
   pruneHist();
   save();
@@ -1236,7 +1241,9 @@ function bindStudy() {
         Ses.phase = 'back'; renderStudy(); autoReadBack(Ses.cur);
       }
       if (a === 'next-pure') { Ses.i++; nextCard(); }
-      if (a === 'unknown') { answer(0); }
+      // 以前传 0，可 FSRS 的 Again 是 1：rating 0 取不到排期，等于「什么都没发生」，
+      // 还会走到 grade() 里 else 分支把错题计数减 1。点「不认识」必须按 Again 算。
+      if (a === 'unknown') { answer(R.Again); }
       if (a === 'known') { Ses.phase = 'quiz'; Ses.quiz = buildQ4(Ses.cur, 'k2z'); renderStudy(); }
       if (a === 'known-fast') { answer(3); }
       if (a === 'note') { openNote(Ses.cur.id); }
@@ -1322,7 +1329,7 @@ function pickOption(btn) {
     const before = progOf(Ses.cur.id);
     const isFirstTouch = !before || before.state === ST.New;
     grade(Ses.cur.id, correct ? R.Good : R.Again);
-    bumpLog(isFirstTouch ? 'new' : 'review', Ses.cur.id);
+    bumpLog(isFirstTouch ? 'new' : 'review', Ses.cur.id, !correct);
   }
 
   // 反馈
@@ -1396,7 +1403,7 @@ function finishMatch() {
   if (Ses.kind !== 'test') {
     const before = progOf(w.id);
     grade(w.id, ok ? R.Good : R.Again);
-    bumpLog(!before || before.state === ST.New ? 'new' : 'review', w.id);
+    bumpLog(!before || before.state === ST.New ? 'new' : 'review', w.id, !ok);
     playSrc(URLS.word(w.id));
   }
   const slot = $('#fb-slot');
@@ -1429,7 +1436,7 @@ function answer(rating) {
   if (Ses.kind !== 'test') {
     const before = progOf(w.id);
     grade(w.id, rating);
-    bumpLog(!before || before.state === ST.New ? 'new' : 'review', w.id);
+    bumpLog(!before || before.state === ST.New ? 'new' : 'review', w.id, rating === R.Again);
   }
   Ses.stats.right += (rating >= 3 ? 1 : 0);
   Ses.stats.wrong += (rating < 3 ? 1 : 0);
@@ -2424,7 +2431,7 @@ function gPick(btn) {
   const before = gProgOf(g.id);
   const isFirst = !before || before.state === ST.New;
   gGrade(g.id, correct ? R.Good : R.Again);
-  bumpLog(isFirst ? 'new' : 'review', g.id);
+  bumpLog(isFirst ? 'new' : 'review', g.id, !correct);
 
   const slot = $('#fb-slot');
   if (slot) {
@@ -2580,7 +2587,7 @@ document.addEventListener('click', e => {
 function histDays() {
   const h = DB.hist || {};
   return Object.keys(h)
-    .filter(k => { const x = h[k]; return x && ((x.n || []).length || (x.r || []).length); })
+    .filter(k => { const x = h[k]; return x && ((x.n || []).length || (x.r || []).length || (x.w || []).length); })
     .sort().reverse();
 }
 
@@ -2605,10 +2612,12 @@ function viewHistory() {
     const nw = (x.n || []).filter(id => id[0] === 'w').length;
     const rw = (x.r || []).filter(id => id[0] === 'w').length;
     const ng = (x.n || []).length - nw + (x.r || []).length - rw;
+    const bad = (x.w || []).length;
     const bits = [];
     if (nw) bits.push('新学 ' + nw + ' 词');
     if (rw) bits.push('复习 ' + rw + ' 词');
     if (ng) bits.push('语法 ' + ng + ' 条');
+    if (bad) bits.push('错 ' + bad);
     return `<div class="row click" data-go="history/${k}">
       <div class="r-main">
         <div class="r-title">${esc(histLabel(k))}</div>
@@ -2626,8 +2635,8 @@ function viewHistory() {
 }
 
 function viewHistoryDay(k) {
-  const x = DB.hist[k] || { n: [], r: [] };
-  const nIds = x.n || [], rIds = x.r || [];
+  const x = DB.hist[k] || { n: [], r: [], w: [] };
+  const nIds = x.n || [], rIds = x.r || [], missIds = x.w || [];
   const byId = {};
   DATA.words.forEach(w => { byId[w.id] = w; });
   const gById = {};
@@ -2648,6 +2657,7 @@ function viewHistoryDay(k) {
             <div class="r-title kr" style="font-size:16px">${esc(w.korean)}</div>
             <div class="r-sub">${esc(w.chinese)}</div>
           </div>
+          ${missIds.indexOf(w.id) >= 0 ? '<span class="pill acc">答错</span>' : ''}
           ${spk(URLS.word(w.id), 28, null, w.korean)}
         </div>`).join('')}
         ${gs.map(g => `<div class="row">
@@ -2655,13 +2665,24 @@ function viewHistoryDay(k) {
             <div class="r-title kr" style="font-size:15px">${esc(g.form)}</div>
             <div class="r-sub">${esc(g.meaning)}</div>
           </div>
+          ${missIds.indexOf(g.id) >= 0 ? '<span class="pill acc">答错</span>' : ''}
           ${ICON.chev}
         </div>`).join('')}
       </div>`;
   };
 
   const wids = nIds.concat(rIds).filter(id => byId[id]);
+  const badWids = missIds.filter(id => byId[id]);
   const empty = !nIds.length && !rIds.length;
+  let btns = '';
+  if (badWids.length) {
+    btns += `<button class="btn btn-primary btn-block" style="margin-top:18px" data-histdrill="${esc(k)}" data-histwrong="1">只练这天错的 ${badWids.length} 个</button>`;
+    if (wids.length > badWids.length) {
+      btns += `<button class="btn btn-ghost btn-block" style="margin-top:10px" data-histdrill="${esc(k)}">把这天的 ${wids.length} 个词都过一遍</button>`;
+    }
+  } else if (wids.length) {
+    btns += `<button class="btn btn-primary btn-block" style="margin-top:18px" data-histdrill="${esc(k)}">把这天的 ${wids.length} 个词再练一遍</button>`;
+  }
   return `
   <div class="sec-title" style="margin-top:16px">
     ${esc(histLabel(k))}
@@ -2670,7 +2691,7 @@ function viewHistoryDay(k) {
   ${block('新学', nIds)}
   ${block('复习', rIds)}
   ${empty ? `<div class="empty"><div class="ic">∅</div><div class="t">这天没有记录</div></div>` : ''}
-  ${wids.length ? `<button class="btn btn-primary btn-block" style="margin-top:18px" data-histdrill="${esc(k)}">把这天的 ${wids.length} 个词再练一遍</button>` : ''}`;
+  ${btns}`;
 }
 
 function viewStats() {
@@ -2928,7 +2949,9 @@ function bindView() {
   document.querySelectorAll('[data-histdrill]').forEach(b => {
     b.onclick = () => {
       const x = (DB.hist || {})[b.dataset.histdrill] || {};
-      startSession('hist', (x.n || []).concat(x.r || []));
+      // data-histwrong=1 是「只练这天错的」，否则整天的词都过一遍
+      const ids = b.dataset.histwrong ? (x.w || []) : (x.n || []).concat(x.r || []);
+      startSession('hist', ids);
     };
   });
 

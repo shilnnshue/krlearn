@@ -1,4 +1,4 @@
-// 学习记录回归：按天记 id → 记录页能回看 → 能单独再练 → 只留 120 天
+// 学习记录回归：按天记 id / 错题单独记 / 回看 / 单独再练 / 只留 120 天
 // 用法：node tools/check_history.js（需要本地服务跑在 8765）
 const { JSDOM, VirtualConsole } = require('jsdom');
 const BASE = 'http://127.0.0.1:8765/index.html';
@@ -54,11 +54,11 @@ const dayKey = (back) => {
     if (!cond) bad++;
   };
 
-  // ================= 第一轮：从零学几个词 =================
+  // ================= 第一轮：学 4 个 + 故意错 1 个 =================
   let s = await boot(null);
   let { win, q, qa, nav, wait } = s;
 
-  console.log('== 学 4 个词 ==');
+  console.log('== 学 4 个词 + 故意错 1 个 ==');
   await nav('home');
   q('[data-act="quick"]').click();
   await wait(400);
@@ -72,6 +72,12 @@ const dayKey = (back) => {
     b.click();
     await wait(400);
   }
+  // 第 5 个点「不认识」：要进错题记录，也要进 FSRS 的 Again 排期
+  const wd5 = q('#study-wrap .flashcard .word');
+  const missedKo = wd5 ? wd5.textContent.trim() : '';
+  const un = q('[data-act="unknown"]');
+  ok('快速模式有「不认识」', !!un);
+  if (un) { un.click(); await wait(420); }
   const c = q('#study-wrap [data-ses="close"]');
   if (c) c.click();
   await wait(300);
@@ -80,8 +86,17 @@ const dayKey = (back) => {
   const today = Object.keys(db.hist || {})[0];
   ok('今天写进了 hist', !!today, today || '无');
   const h0 = (db.hist || {})[today] || {};
-  ok('记下了具体是哪些词', (h0.n || []).length === 4, (h0.n || []).join(','));
+  ok('记下了具体是哪些词', (h0.n || []).length === 5, (h0.n || []).join(','));
   ok('id 是单词的 w 前缀', (h0.n || []).every(id => /^w\d+$/.test(id)));
+  ok('答错的词单独记了一份', (h0.w || []).length === 1, (h0.w || []).join(',') || '无');
+  const missId = (h0.w || [])[0];
+  ok('「不认识」进了错题计数', !!missId && (db.progress[missId] || {}).wrong >= 1,
+    missId ? 'wrong ' + (db.progress[missId] || {}).wrong : '');
+  // 以前 answer(0) 在 FSRS 里取不到排期，等于什么都没发生；现在按 Again 走，卡片必须有变化
+  const mp = missId ? (db.progress[missId] || {}) : {};
+  ok('「不认识」真的进了排期', mp.reps >= 1 && mp.due > Date.now(),
+    'reps ' + mp.reps + ' / due 在 ' + Math.round((mp.due - Date.now()) / 60000) + ' 分钟后');
+  ok('答错的那个词记的是刚才那张卡', learned.indexOf(missedKo) < 0, missedKo);
 
   console.log('\n== 背一条语法 ==');
   await nav('grammar');
@@ -93,9 +108,9 @@ const dayKey = (back) => {
   if (o.length) { o[0].click(); await wait(300); }
   if (q('#study-wrap [data-g="close"]')) { q('#study-wrap [data-g="close"]').click(); await wait(300); }
   const db2 = JSON.parse(win.localStorage.getItem(SKEY) || '{}');
-  const allIds = ((db2.hist || {})[today] || {}).n || [];
-  ok('语法 id 也进了同一天的记录', allIds.some(id => /^g\d+$/.test(id)),
-    allIds.filter(id => /^g/.test(id)).join(',') || '无');
+  const dayRec = (db2.hist || {})[today] || {};
+  ok('语法 id 也进了同一天的记录', ((dayRec.n || []).concat(dayRec.r || [])).some(id => /^g\d+$/.test(id)),
+    ((dayRec.n || []).concat(dayRec.r || [])).filter(id => /^g/.test(id)).join(',') || '无');
 
   console.log('\n== 记录页 ==');
   await nav('stats');
@@ -106,14 +121,19 @@ const dayKey = (back) => {
   const rows = qa('[data-go^="history/"]');
   ok('记录页列出今天', rows.length === 1, rows.length + ' 天');
   const rowTxt = (rows[0] || {}).textContent.replace(/\s+/g, ' ').trim();
-  ok('行上词和语法分开数', /今天/.test(rowTxt) && /新学\s*4\s*词/.test(rowTxt) && /语法\s*1\s*条/.test(rowTxt), rowTxt);
+  ok('行上词和语法分开数', /今天/.test(rowTxt) && /新学\s*5\s*词/.test(rowTxt) && /语法\s*1\s*条/.test(rowTxt), rowTxt);
+  // 语法那题点是随机的，可能对也可能错，所以错题数按存档里的实际值比
+  const missAll = (dayRec.w || []);
+  const missWords = missAll.filter(id => /^w/.test(id));
+  ok('行上标出当天错了几个', new RegExp('错\\s*' + missAll.length).test(rowTxt),
+    '行上 ' + (rowTxt.match(/错\s*\d+/) || ['无'])[0] + ' / 存档 ' + missAll.length);
 
   rows[0].click();
   await wait(400);
   const dayTitle = (q('#view .sec-title') || {}).textContent.replace(/\s+/g, ' ').trim();
   ok('详情页标题是「今天 + 日期」', /今天/.test(dayTitle) && dayTitle.indexOf(today) > 0, dayTitle);
   const entryRows = qa('#view [data-entry]');
-  ok('详情页列出当天的词', entryRows.length === 4, entryRows.length + ' 个');
+  ok('详情页列出当天的词', entryRows.length === 5, entryRows.length + ' 个');
   // 行里得有真文字：只数节点会漏掉「id 映射成字符串、w.korean 全空」这种
   const korean = entryRows.map(r => (r.querySelector('.r-title') || {}).textContent || '');
   ok('每行都写上了韩文原词', korean.every(t => /[가-힣]/.test(t)), korean.join(' '));
@@ -121,17 +141,36 @@ const dayKey = (back) => {
     entryRows.map(r => r.dataset.entry).join(','));
   const gramRows = qa('#view [data-go^="grammar/"]');
   ok('详情页也列出当天的语法', gramRows.length >= 1, gramRows.length + ' 条');
-  const drill = q('[data-histdrill]');
-  ok('有「把这天的词再练一遍」', !!drill, drill ? drill.textContent.trim() : '');
+  const pills = qa('#view .row .pill.acc');
+  ok('答错的每一行都标了「答错」', pills.length === missAll.length && missAll.length >= 1,
+    pills.length + ' 个标记 / 存档 ' + missAll.length);
 
-  console.log('\n== 再练一遍 ==');
-  drill.click();
-  await wait(500);
-  const prog = (q('#study-wrap .study-top > div:last-child') || {}).textContent || '';
-  ok('只排这一天的词（4 个）', /1\s*\/\s*4/.test(prog), prog.trim());
-  const stem = (q('#study-wrap .flashcard .word') || q('#study-wrap .q-stem') || {}).textContent || '';
-  ok('出的是学过的词', !!stem, stem.replace(/\s+/g, ' ').trim().slice(0, 30));
-  if (q('#study-wrap [data-ses="close"]')) { q('#study-wrap [data-ses="close"]').click(); await wait(300); }
+  console.log('\n== 只练错的 ==');
+  const badBtn = q('[data-histdrill][data-histwrong]');
+  ok('有「只练这天错的」按钮', !!badBtn, badBtn ? badBtn.textContent.trim() : '');
+  ok('按钮只数单词、不把语法算进去', !!badBtn && badBtn.textContent.indexOf(String(missWords.length)) > 0,
+    '词 ' + missWords.length + ' 个');
+  const allBtn = qa('[data-histdrill]:not([data-histwrong])');
+  ok('另有「都过一遍」的按钮', allBtn.length === 1, allBtn[0] ? allBtn[0].textContent.trim() : '');
+  if (badBtn) {
+    badBtn.click();
+    await wait(500);
+    const p1 = (q('#study-wrap .study-top > div:last-child') || {}).textContent || '';
+    ok('只排答错的那几个', new RegExp('1\\s*/\\s*' + missWords.length).test(p1), p1.trim());
+    if (q('#study-wrap [data-ses="close"]')) { q('#study-wrap [data-ses="close"]').click(); await wait(300); }
+  }
+
+  console.log('\n== 全部再练一遍 ==');
+  const allBtn2 = q('[data-histdrill]:not([data-histwrong])');
+  if (allBtn2) {
+    allBtn2.click();
+    await wait(500);
+    const p2 = (q('#study-wrap .study-top > div:last-child') || {}).textContent || '';
+    ok('排这天的 5 个词', /1\s*\/\s*5/.test(p2), p2.trim());
+    const stem = (q('#study-wrap .flashcard .word') || q('#study-wrap .q-stem') || {}).textContent || '';
+    ok('出的是学过的词', !!stem, stem.replace(/\s+/g, ' ').trim().slice(0, 30));
+    if (q('#study-wrap [data-ses="close"]')) { q('#study-wrap [data-ses="close"]').click(); await wait(300); }
+  }
 
   ok('第一轮没有 JS 报错', s.errs.length === 0, s.errs.slice(0, 2).join(' | '));
   win.close();
@@ -140,8 +179,8 @@ const dayKey = (back) => {
   console.log('\n== 记录不会无限长 ==');
   const seed = JSON.parse(win.localStorage.getItem(SKEY) || '{}');
   seed.hist = {};
-  for (let i = 1; i <= 140; i++) seed.hist[dayKey(i)] = { n: ['w0001'], r: [] };
-  seed.hist[dayKey(0)] = { n: ['w0002'], r: [] };
+  for (let i = 1; i <= 140; i++) seed.hist[dayKey(i)] = { n: ['w0001'], r: [], w: [] };
+  seed.hist[dayKey(0)] = { n: ['w0002'], r: [], w: [] };
   s = await boot(JSON.stringify(seed));
   win = s.win; q = s.q; qa = s.qa; nav = s.nav; wait = s.wait;
 
@@ -149,7 +188,6 @@ const dayKey = (back) => {
   const beforeN = qa('[data-go^="history/"]').length;
   ok('启动时带着 141 天记录', beforeN === 141, beforeN + ' 天');
 
-  // 学一个词触发 save，顺带触发裁剪
   await nav('home');
   q('[data-act="quick"]').click();
   await wait(400);
