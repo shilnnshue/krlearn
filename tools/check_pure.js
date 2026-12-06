@@ -112,14 +112,20 @@ const dueCard = (ko, when) => ({
   await wait(500);
   const now1 = cardWord(q);
   ok('重新点纯背，第一张换了词', !!now1 && now1 !== firstOfRound, firstOfRound + ' → ' + now1);
-  ok('队列只剩没学过的', /1\s*\/\s*17/.test(pageNo(q)), pageNo(q));
+  ok('队列只剩没学过的（单轮封顶 20）', /1\s*\/\s*20/.test(pageNo(q)), pageNo(q));
   const close2 = q('#study-wrap [data-ses="close"]');
   if (close2) { close2.click(); await wait(300); }
   win.close();
 
   // ---------- 三、纯背结算页别报「正确率 100%」 ----------
   console.log('\n== 三、纯背结算页 ==');
-  s = await boot(JSON.stringify({ settings: { newPerDay: 2 } })); win = s.win; q = s.q; wait = s.wait; nav = s.nav;
+  // 用一个只有 2 个词的自定义词本，才能两下翻完走到结算页。
+  // 纯背不再看 newPerDay，所以不能靠「上限 2」来凑短队列了。
+  const seed3 = JSON.stringify({
+    settings: { deck: 'customT', mode: 'pure', newPerDay: 2 },
+    customDecks: [{ id: 'customT', name: '测试词本', type: '自定义', words: ['w0001', 'w0002'] }],
+  });
+  s = await boot(seed3); win = s.win; q = s.q; wait = s.wait; nav = s.nav;
   await nav('home');
   q('[data-act="pure"]').click();
   await wait(450);
@@ -165,24 +171,58 @@ const dueCard = (ko, when) => ({
   if (close4) { close4.click(); await wait(300); }
   win.close();
 
-  // ---------- 五、纯背不能绕过每日额度 ----------
-  console.log('\n== 五、纯背不能把「今日新学」顶过上限 ==');
+  // ---------- 五、纯背不受每日新词上限限制 ----------
+  console.log('\n== 五、额度用完了，纯背照样给新词 ==');
   const seed5 = JSON.stringify({
     settings: { deck: 'yonsei1', newPerDay: 1, mode: 'pure' },
-    progress: { w0001: dueCard(dueKo, Date.now() - 3600000) },
+    progress: {
+      w0001: dueCard(dueKo, Date.now() - 3600000),
+      // w0002 今天已经背过（hist 里记着它），所以它既不在「新词」里，
+      // 也不能让「今日新学」再涨一次 —— 否则翻面后数不出 1→2 的变化。
+      w0002: Object.assign(dueCard('가다', Date.now() + 86400000), { state: 2, reps: 1 }),
+    },
     hist: { [today()]: { n: ['w0002'], r: [], w: [] } },
     log: { [today()]: { new: 1, review: 0 } },
   });
   s = await boot(seed5); win = s.win; q = s.q; wait = s.wait; nav = s.nav;
   await nav('home');
   ok('今日新学已经满了', txt(q, '.stat2 .s.new .n') === '1' && /\/\s*1\s*$/.test(txt(q, '.stat2 .s.new .l')), txt(q, '.stat2 .s.new'));
+  // 纯背是「先整体过一遍」，不该被额度卡住 —— 主按钮必须还是「开始背词」，不能变成「开始复习」
+  const lbl5 = txt(q, '[data-act="start"]');
+  ok('额度满了，主按钮还是「开始背词」不是「开始复习」', /开始背词\s*·\s*纯背\s*\d+\s*个新词/.test(lbl5), lbl5);
   q('[data-act="pure"]').click();
   await wait(500);
   const shown5 = cardWord(q);
-  ok('额度用完只给到期复习，不硬塞新词', shown5 === dueKo, '给了 ' + shown5);
-  ok('这一轮就 1 张', /1\s*\/\s*1/.test(pageNo(q)), pageNo(q));
+  ok('纯背给的是新词，不是那张到期的', !!shown5 && shown5 !== dueKo, '给了 ' + shown5);
+  ok('单轮仍是 20 个，不会一口气冲掉整个词本', /1\s*\/\s*20/.test(pageNo(q)), pageNo(q));
+  // 翻一张 → 今日新学要涨到 2（超过上限 1），并且明确标出来
+  const card5 = q('#study-wrap .flashcard');
+  if (card5) { card5.click(); await wait(350); }
   const close5 = q('#study-wrap [data-ses="close"]');
-  if (close5) { close5.click(); await wait(300); }
+  if (close5) { close5.click(); await wait(350); }
+  await nav('home');
+  ok('背过之后今日新学涨过上限', txt(q, '.stat2 .s.new .n') === '2', txt(q, '.stat2 .s.new'));
+  ok('超过上限时标「已超」，不装作没超', /已超/.test(txt(q, '.stat2 .s.new .l')), txt(q, '.stat2 .s.new .l'));
+  ok('首页说明了纯背不受上限限制', /纯背不受上限限制/.test(txt(q, '.start-hint')), txt(q, '.start-hint'));
+  win.close();
+
+  // ---------- 六、经典模式额度用完 → 「今天还想背」一键多给 ----------
+  console.log('\n== 六、经典模式额度用完还有出口 ==');
+  const seed6 = JSON.stringify({
+    settings: { deck: 'yonsei1', newPerDay: 1, mode: 'classic' },
+    hist: { [today()]: { n: ['w0002'], r: [], w: [] } },
+    log: { [today()]: { new: 1, review: 0 } },
+  });
+  s = await boot(seed6); win = s.win; q = s.q; wait = s.wait; nav = s.nav;
+  await nav('home');
+  ok('额度满了主按钮变成复习/完成', !/开始背词/.test(txt(q, '[data-act="start"]')), txt(q, '[data-act="start"]'));
+  ok('给出了「今天还想背」的按钮', !!q('[data-act="morenew"]'), txt(q, '[data-act="morenew"]'));
+  q('[data-act="morenew"]').click();
+  await wait(500);
+  ok('点了就给新词', !!cardWord(q), cardWord(q));
+  ok('这一轮 20 个', /1\s*\/\s*20/.test(pageNo(q)), pageNo(q));
+  const close6 = q('#study-wrap [data-ses="close"]');
+  if (close6) { close6.click(); await wait(300); }
   win.close();
 
   ok('全程没有 JS 报错', s.errs.length === 0, s.errs.slice(0, 2).join(' | '));

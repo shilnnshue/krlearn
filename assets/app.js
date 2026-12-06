@@ -323,12 +323,12 @@ function openArchiveSheet() {
 function persistLine() {
   const t = DB.meta && DB.meta.updatedAt;
   const g = grammarAll().filter(x => gSeen(x)).length;
-  let when = '—';
-  if (t) {
-    const d = new Date(t);
-    when = (d.getMonth() + 1) + '/' + d.getDate() + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
-  }
-  return '已学 ' + learnedCount() + ' 词 · 语法 ' + g + ' 条 · 最后保存 ' + when;
+  const head = '已学 ' + learnedCount() + ' 词 · 语法 ' + g + ' 条';
+  // 全新存档还没存过，别写成「最后保存 —」，那看着像坏了
+  if (!t) return head + ' · 还没开始学';
+  const d = new Date(t);
+  const when = (d.getMonth() + 1) + '/' + d.getDate() + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  return head + ' · 最后保存 ' + when;
 }
 function persistSize() {
   try {
@@ -859,13 +859,17 @@ function viewHome() {
   const freshTotal = freshWords().length;
   const gAll = DATA.grammar || [];
   const gLearned = gAll.filter(g => gSeen(g)).length;
+  // 首页那些「0」一律不显示 —— 满屏的 0 只是噪音，不提供任何信息
+  const starredN = Object.keys(DB.progress).filter(k => DB.progress[k].starred).length;
+  const wrongN = deckWords().filter(w => { const p = DB.progress[w.id]; return p && p.wrong > 0; }).length;
 
   // 主按钮得名副其实。以前它是「有到期复习就先复习」，于是纯背/学新词的人
   // 一点「开始背词」出来的全是旧词，当然觉得「这不就是复习模式」。
+  // 纯背不看每日额度：它给的是「词本里还剩多少没背过的」，单轮 20 个。
   const pureMode = DB.settings.mode === 'pure';
-  const pureN = Math.min(nr, 20);
+  const pureN = Math.min(freshTotal, 20);
   const startLabel = pureMode
-    ? (pureN > 0 ? '开始背词 · 纯背 ' + pureN + ' 个新词' : (due > 0 ? '开始复习 · 到期 ' + due + ' 个' : '今天的任务完成了'))
+    ? (pureN > 0 ? '开始背词 · 纯背 ' + pureN + ' 个新词' : (due > 0 ? '开始复习 · 到期 ' + due + ' 个' : '这个词本的新词都背过了'))
     : (nr > 0 ? '开始背词 · 新学 ' + nr + ' 个' : (due > 0 ? '开始复习 · 到期 ' + due + ' 个' : '今天的任务完成了'));
 
   return `
@@ -881,14 +885,8 @@ function viewHome() {
       <div class="n">${due}</div><div class="l">等待复习${due > 0 ? '（长按顺延）' : ''}</div>
     </div>
     <div class="s new click ${nr === 0 ? 'zero' : ''}" data-act="new">
-      <div class="n">${todayNew}</div><div class="l">今日新学 / ${DB.settings.newPerDay}</div>
+      <div class="n">${todayNew}</div><div class="l">今日新学 / ${DB.settings.newPerDay}${todayNew > DB.settings.newPerDay ? ' 已超' : ''}</div>
     </div>
-  </div>
-
-  <div class="persist-line${STORE_OK ? '' : ' bad'}" data-act="archinfo">
-    ${STORE_OK
-      ? esc(persistLine())
-      : '⚠ 这台浏览器不允许保存进度 —— 刷新就会从头再来（无痕模式？站点数据被禁？）'}
   </div>
 
   ${freshTotal === 0 && total > 0 ? `
@@ -905,7 +903,13 @@ function viewHome() {
   })()}
 
   <button class="btn btn-primary btn-block mainbtn" data-act="start">${startLabel}</button>
+  ${!pureMode && nr === 0 && freshTotal > 0 ? `
+  <button class="btn btn-ghost btn-block morenew" data-act="morenew">
+    今天还想背 · 再给 ${Math.min(freshTotal, 20)} 个新词 ›
+  </button>
+  <div class="start-hint">每日新词上限是 ${DB.settings.newPerDay} 个（防复习堆积）。想多背就点上面那个，或者去设置里调高。</div>` : ''}
   ${due > 0 && nr > 0 ? `<div class="start-hint">另有 ${due} 个到期的复习，点上面「等待复习」单独练</div>` : ''}
+  ${pureMode && todayNew > DB.settings.newPerDay ? `<div class="start-hint">今天已经背了 ${todayNew} 个（每日上限 ${DB.settings.newPerDay}）· 纯背不受上限限制</div>` : ''}
 
   <div class="quick">
     <button class="btn btn-ghost" data-act="pure">纯背模式</button>
@@ -913,36 +917,56 @@ function viewHome() {
     <button class="btn btn-ghost" data-act="test">词汇测试</button>
   </div>
 
-  <div class="sec-title">常用</div>
+  <div class="sec-title">学习</div>
   <div class="card">
-    <div class="row click" data-go="alpha"><div class="r-main"><div class="r-title">字母与发音</div><div class="r-sub">谚文 40 字母 · 音节构建器</div></div>${ICON.chev}</div>
-    <div class="row click row-gram" data-go="grammar">
+    <div class="row click" data-go="list/learned">
+      <div class="r-main"><div class="r-title">已背单词</div><div class="r-sub">点开看全部，能单独再练</div></div>
+      <div class="r-val">${learned || ''}</div>${ICON.chev}</div>
+    <div class="row click" data-go="list/starred">
+      <div class="r-main"><div class="r-title">生词本</div><div class="r-sub">收藏的重点词</div></div>
+      <div class="r-val">${starredN || ''}</div>${ICON.chev}</div>
+    <div class="row click" data-go="list/wrong">
+      <div class="r-main"><div class="r-title">错题集</div><div class="r-sub">答错过的词，答对一次就少一个</div></div>
+      <div class="r-val">${wrongN || ''}</div>${ICON.chev}</div>
+    <div class="row click" data-go="list/mastered">
+      <div class="r-main"><div class="r-title">已掌握</div><div class="r-sub">复习间隔已经拉长的词</div></div>
+      <div class="r-val">${masteredCount() || ''}</div>${ICON.chev}</div>
+  </div>
+
+  <div class="sec-title">工具</div>
+  <div class="card">
+    <div class="row click" data-go="grammar">
       <div class="r-main">
-        <div class="r-title">语法 <span class="pill acc">背诵</span></div>
+        <div class="r-title">语法 <span class="pill">背诵</span></div>
         <div class="r-sub">接续 · 意思 · 例句 · 背诵测验</div>
       </div>
       <div class="r-val">${gAll.length ? gLearned + '/' + gAll.length : ''}</div>${ICON.chev}
     </div>
-    <div class="row click" data-go="list/starred"><div class="r-main"><div class="r-title">生词本</div><div class="r-sub">收藏的重点词</div></div><div class="r-val">${Object.keys(DB.progress).filter(k => DB.progress[k].starred).length || ''}</div>${ICON.chev}</div>
-    <div class="row click" data-go="stats"><div class="r-main"><div class="r-title">数据统计</div><div class="r-sub">学习量 · 连续天数</div></div>${ICON.chev}</div>
+    <div class="row click" data-go="history">
+      <div class="r-main"><div class="r-title">学习记录</div><div class="r-sub">每天学了哪些 · 可单独再练</div></div>
+      <div class="r-val">${histDays().length ? histDays().length + ' 天' : ''}</div>${ICON.chev}</div>
+    <div class="row click" data-go="stats">
+      <div class="r-main"><div class="r-title">数据统计</div><div class="r-sub">学习量 · 连续天数</div></div>${ICON.chev}</div>
+    <div class="row click" data-go="note">
+      <div class="r-main"><div class="r-title">我的笔记</div></div>
+      <div class="r-val">${Object.keys(DB.notes).length || ''}</div>${ICON.chev}</div>
+    <div class="row click" data-go="sent">
+      <div class="r-main"><div class="r-title">收藏句子</div></div>
+      <div class="r-val">${Object.keys(DB.sentStar).length || ''}</div>${ICON.chev}</div>
+    <!-- 这几项在手机上已经有底部导航，只在没有底栏的宽屏上露出来，
+         否则首页等于把同一套入口抄了两遍。 -->
   </div>
 
-  <div class="sec-title">其他</div>
-  <div class="card">
-    <div class="row click" data-go="list/learned"><div class="r-main"><div class="r-title">已背单词</div></div><div class="r-val">${learned}</div>${ICON.chev}</div>
-    <div class="row click" data-go="list/learning"><div class="r-main"><div class="r-title">在学词本</div></div><div class="r-val">${deckWords().filter(w => { const p = DB.progress[w.id]; return p && p.state !== ST.New && !p.mastered; }).length}</div>${ICON.chev}</div>
-    <div class="row click" data-go="list/due"><div class="r-main"><div class="r-title">等待复习</div></div><div class="r-val">${due}</div>${ICON.chev}</div>
-    <div class="row click" data-go="list/wrong"><div class="r-main"><div class="r-title">错题集</div></div><div class="r-val">${deckWords().filter(w => { const p = DB.progress[w.id]; return p && p.wrong > 0; }).length}</div>${ICON.chev}</div>
-    <div class="row click" data-go="list/mastered"><div class="r-main"><div class="r-title">已掌握</div></div><div class="r-val">${masteredCount()}</div>${ICON.chev}</div>
-    <div class="row click" data-go="sent"><div class="r-main"><div class="r-title">收藏句子</div></div><div class="r-val">${Object.keys(DB.sentStar).length || ''}</div>${ICON.chev}</div>
-    <div class="row click" data-go="note"><div class="r-main"><div class="r-title">我的笔记</div></div><div class="r-val">${Object.keys(DB.notes).length || ''}</div>${ICON.chev}</div>
-    <div class="row click" data-go="deck"><div class="r-main"><div class="r-title">切换词本</div></div><div class="r-val">${allDecks().length} 本</div>${ICON.chev}</div>
+  <div class="card desk-only">
+    <div class="row click" data-go="alpha"><div class="r-main"><div class="r-title">字母与发音</div><div class="r-sub">谚文 40 字母 · 音节构建器</div></div>${ICON.chev}</div>
+    <div class="row click" data-go="dict"><div class="r-main"><div class="r-title">查词</div><div class="r-sub">韩文 / 中文 · 变位表 · 例句</div></div>${ICON.chev}</div>
     <div class="row click" data-go="settings"><div class="r-main"><div class="r-title">用户设置</div></div>${ICON.chev}</div>
   </div>
 
-  <div class="sec-title">词典</div>
-  <div class="card">
-    <div class="row click" data-go="dict"><div class="r-main"><div class="r-title">查词</div><div class="r-sub">韩文 / 中文 · 变位表 · 例句</div></div>${ICON.chev}</div>
+  <div class="persist-line${STORE_OK ? '' : ' bad'}" data-act="archinfo">
+    ${STORE_OK
+      ? esc(persistLine())
+      : '⚠ 这台浏览器不允许保存进度 —— 刷新就会从头再来（无痕模式？站点数据被禁？）'}
   </div>
 
   <div class="pay-cta click" data-go="support">
@@ -978,22 +1002,32 @@ function startSession(kind, list, startAt) {
     DATA.words.forEach(w => { byId[w.id] = w; });
     q = shuffle((list || []).map(id => byId[id]).filter(Boolean));
   }
-  else if (kind === 'new') q = freshWords().slice(0, newRemain());
+  else if (kind === 'new') {
+    // 允许显式给队列：首页「今天再背 20 个」要越过每日额度时走这里。
+    // 不给 list 就照旧按额度取。
+    if (list && list.length) {
+      const byId = {};
+      DATA.words.forEach(w => { byId[w.id] = w; });
+      q = list.map(id => byId[id]).filter(Boolean);
+    } else {
+      q = freshWords().slice(0, newRemain());
+    }
+  }
   else if (kind === 'review') q = dueWords();
   else if (kind === 'quick') q = (dueWords().length ? dueWords() : freshWords().slice(0, newRemain()));
   else if (kind === 'test') q = shuffle(deckWords()).slice(0, Math.min(10, deckWords().length));
   else if (kind === 'wrong') q = deckWords().filter(w => { const p = DB.progress[w.id]; return p && p.wrong > 0; });
   else if (kind === 'pure') {
-    // 纯背也是「学新词」，要认每日额度。以前这里 Math.max(newRemain(), 20) 兜底，
-    // 额度用完了还硬塞 20 个新词 —— 「今日新学」能一直涨过上限，看着像没在算。
-    const lim = Math.min(newRemain(), 20);
-    if (lim > 0) q = freshWords().slice(0, lim);
-    else {
-      // 新词额度用完了就只给到期的。绝不 shuffle 整个词本 —— 那等于把刚背过的原样重播，
-      // 用户感知就是「背了半天还是这批词」。
+    /* 纯背不受「每日新词上限」约束。
+       上限防的是复习雪崩，但纯背是用户主动选的「先整体过一遍」——翻面就算过，
+       不测验、不判对错。以前这里跟着额度走，额度一满就只给到期复习，
+       用户感知就是「为什么不能背新词了，是不是搞错了」。
+       单轮仍限 20 个，不至于一口气冲掉半个词本。 */
+    q = freshWords().slice(0, 20);
+    if (!q.length) {
       q = dueWords();
       if (!q.length) {
-        toast('「' + (curDeck() ? curDeck().name : '这个词本') + '」今天的新词额度用完了 · 设置里能调高');
+        toast('「' + (curDeck() ? curDeck().name : '这个词本') + '」的新词都学完了 · 去「切换词本」看看别的');
         return;
       }
     }
@@ -1017,6 +1051,18 @@ function startSession(kind, list, startAt) {
   });
   $('#study-wrap').style.display = 'flex';
   nextCard();
+}
+
+/* 「今天还想背」—— 越过每日新词上限，再给 20 个。
+   额度是为了防复习雪崩，但那是「默认节奏」，不是锁。
+   真想多背的时候必须有一键，而不是让人去设置里 +5 +5 地加。 */
+function startExtraNew() {
+  const q = freshWords().slice(0, 20);
+  if (!q.length) {
+    toast('「' + (curDeck() ? curDeck().name : '这个词本') + '」的新词都学完了 · 换一个词本');
+    return;
+  }
+  startSession('new', q.map(w => w.id));
 }
 
 function endSession() {
@@ -3235,7 +3281,7 @@ function viewSettings() {
   <div class="sec-title">学习</div>
   <div class="card">
     <div class="row click" data-go="deck"><div class="r-main"><div class="r-title">当前词本</div></div><div class="r-val">${esc(curDeck() ? curDeck().name : '')}</div>${ICON.chev}</div>
-    <div class="row"><div class="r-main"><div class="r-title">每日新词上限</div><div class="r-sub">控制每天新学数量，防止复习雪崩</div></div>
+    <div class="row"><div class="r-main"><div class="r-title">每日新词上限</div><div class="r-sub">控制每天新学数量，防止复习雪崩。纯背模式不受此限制</div></div>
       <div style="display:flex;align-items:center;gap:12px">
         <button class="tb-btn" data-np="-5" style="width:28px;height:28px;background:var(--line-2)">−</button>
         <span style="font-variant-numeric:tabular-nums;min-width:24px;text-align:center">${s.newPerDay}</span>
@@ -3278,20 +3324,12 @@ function viewSettings() {
 
   <div class="sec-title">数据</div>
   <div class="card">
-    <div class="row"><div class="r-main"><div class="r-title">本地音频</div><div class="r-sub">单词 ${DATA.words.length} · 例句 ${DATA.words.reduce((a, w) => a + (w.examples || []).length, 0)} · 字母 47 · 音节 399 · 变位形 ${Object.keys(DATA.conj).reduce((a, k) => a + DATA.conj[k].rows.length, 0)}</div></div><div class="r-val">已内置</div></div>
-    <div class="row click" data-go="note"><div class="r-main"><div class="r-title">我的笔记</div></div><div class="r-val">${Object.keys(DB.notes).length}</div>${ICON.chev}</div>
-    <div class="row click" data-go="sent"><div class="r-main"><div class="r-title">收藏句子</div></div><div class="r-val">${Object.keys(DB.sentStar).length}</div>${ICON.chev}</div>
+    <div class="row"><div class="r-main"><div class="r-title">本地音频</div><div class="r-sub">词、例句、字母、变位形的发音都已内置，不联网也能听</div></div><div class="r-val">已内置</div></div>
     <div class="row"><div class="r-main"><div class="r-title">桌面快捷键</div><div class="r-sub">1–4 选项 · 空格/回车 翻面与继续</div></div><div class="r-val">可用</div></div>
-    <div class="row click" data-go="history"><div class="r-main"><div class="r-title">学习记录</div><div class="r-sub">每天学了哪些词 · 可单独再练</div></div><div class="r-val">${histDays().length} 天</div>${ICON.chev}</div>
     <div class="row click" data-act="archinfo"><div class="r-main"><div class="r-title">存档体检</div><div class="r-sub">${persistLine()}</div></div><div class="r-val">${persistSize()}</div>${ICON.chev}</div>
     <div class="row click" data-act="export"><div class="r-main"><div class="r-title">导出学习进度</div><div class="r-sub">下载 JSON，同时复制到剪贴板</div></div>${ICON.chev}</div>
     <div class="row click" data-act="restore"><div class="r-main"><div class="r-title">恢复学习进度</div><div class="r-sub">粘贴备份或选文件，本机已有的不覆盖</div></div>${ICON.chev}</div>
     <div class="row click" data-act="reset"><div class="r-main"><div class="r-title" style="color:var(--warn)">清空全部进度</div><div class="r-sub">不可恢复</div></div>${ICON.chev}</div>
-  </div>
-
-  <div class="sec-title">关于</div>
-  <div class="card">
-    <div class="row"><div class="r-main"><div class="r-title">한글·学　v1.0</div><div class="r-sub">识别型韩语学习 · FSRS 记忆调度 · 词库与音频全在本地</div></div><div class="r-val">免费</div></div>
   </div>
 
   <div class="pay-cta click" data-go="support">
@@ -3300,10 +3338,9 @@ function viewSettings() {
     ${ICON.chev}
   </div>
 
-  <div style="text-align:center;font-size:12px;color:var(--muted);margin-top:34px;line-height:1.9">
-    한글·学　v1.0<br>
-    识别型韩语学习 · FSRS 记忆调度<br>
-    发音：Microsoft Edge TTS（首尔音）
+  <div class="about-foot">
+    한글·学 v1.0 · 识别型韩语学习 · FSRS 记忆调度<br>
+    发音：Microsoft Edge TTS（首尔音）· 词库与音频全在本地
   </div>`;
 }
 
@@ -3516,11 +3553,17 @@ function bindView() {
         else if (dueWords().length) startSession('review');
         else toast('今天的新词学完了 · 也没有到期的复习');
       }
+      if (a === 'morenew') startExtraNew();
       if (a === 'review') {
         if (b.dataset.lp === '1') { b.dataset.lp = ''; return; }
         startSession('review');
       }
-      if (a === 'new') startSession('new');
+      if (a === 'new') {
+        // 点「今日新学」这个格子：额度还没用完就按额度给，用完了就直接多给 20 个 ——
+        // 不能点进去只弹一句「额度用完了」，那等于这条路是死的。
+        if (newRemain() > 0) startSession('new');
+        else startExtraNew();
+      }
       if (a === 'resume') {
         const rp = resumePoint();
         if (!rp) { toast('没有可以接着来的进度'); render(); return; }
