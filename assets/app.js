@@ -365,7 +365,9 @@ function migrateIds() {
 /* 词库总览：首页用。只看当前词本容易误判成「就这一百来个词」 */
 function libStats() {
   return {
-    all: DATA.words.length,
+    // 口径跟词本一致：一个韩文原形算一个词，不然首页写 5926、切到词本却只有 641，
+    // 两个数对不上，看着像哪里算错了。
+    all: dedupeByKo(DATA.words).length,
     ex: DATA.words.reduce((a, w) => a + (w.examples || []).length, 0),
     decks: allDecks().length,
   };
