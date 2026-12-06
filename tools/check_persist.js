@@ -192,10 +192,31 @@ const boot = async (seed) => {
     const c3 = q2('#study-wrap [data-ses="close"]');
     if (c3) { c3.click(); await wait2(400); }
     const after = JSON.parse(w2.localStorage.getItem(SKEY) || '{}');
-    ok('关掉后断点也清掉（不会一直挂着）', !after.sess);
+    // ✕ 只是「今天先到这」，不是「这一轮结束」—— 断点必须留着，否则又是从头来
+    ok('中途 ✕ 关掉，断点留着', !!(after.sess && after.sess.i > 0),
+      after.sess ? ('第 ' + after.sess.i + ' 个') : '被清掉了');
+    const rb2 = q2('[data-act="resume"]');
+    ok('关掉后首页还能「接着来」', !!rb2, rb2 ? rb2.textContent.replace(/\s+/g, ' ').trim() : '无');
   }
   ok('第四轮没有 JS 报错', s2.errs.length === 0, s2.errs.slice(0, 2).join(' | '));
   w2.close();
+
+  // 走完整轮（结算页）就该把断点清掉，不然它会一直挂着
+  console.log('\n== 第五轮：走完一轮不留断点 ==');
+  let s3 = await boot(JSON.stringify({ settings: { newPerDay: 1 } }));
+  let w3 = s3.win, q3 = s3.q, wait3 = s3.wait;
+  q3('[data-act="quick"]').click();
+  await wait3(500);
+  const kb = q3('[data-act="known-fast"]');
+  if (kb) { kb.click(); await wait3(600); }
+  const endTxt = ((q3('#study-wrap .study-body') || {}).textContent || '').replace(/\s+/g, ' ').trim();
+  ok('一张卡也能走到结算页', /正确率/.test(endTxt), endTxt.slice(0, 30));
+  const fin = JSON.parse(w3.localStorage.getItem(SKEY) || '{}');
+  ok('走完后断点被清掉', !fin.sess);
+  const cf = q3('#study-wrap [data-ses="close"]');
+  if (cf) { cf.click(); await wait3(400); }
+  ok('第五轮没有 JS 报错', s3.errs.length === 0, s3.errs.slice(0, 2).join(' | '));
+  w3.close();
 
   console.log('\n' + (bad ? ('✗ ' + bad + ' 条不通过') : '✓ 学习记忆全部通过'));
   process.exit(bad ? 1 : 0);

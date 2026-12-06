@@ -917,11 +917,16 @@ function startSession(kind, list, startAt) {
 function endSession() {
   audioStop();
   Ses.on = false;
-  clearSessionPoint();
+  // 注意：这里**不能**清断点。✕ 关掉 = 「今天先到这」，下次要能接着来；
+  // 只有真的走到结算页（showSummary）才算这一轮结束。
   $('#study-wrap').style.display = 'none';
   $('#study-wrap').innerHTML = '';
   const s = Ses.stats;
-  toast(s ? ('本次 ' + (s.right + s.wrong) + ' 题　正确 ' + s.right) : '已结束');
+  const done = s ? (s.right + s.wrong) : 0;
+  const rp = resumePoint();
+  toast(done
+    ? ('本次 ' + done + ' 题　正确 ' + s.right + (rp ? '　·　首页可以接着来' : ''))
+    : '已结束');
   render();
 }
 
@@ -948,10 +953,13 @@ function clearSessionPoint() {
   save();
 }
 
-/* 只有「今天」且没走完的才算，跨天就作废 —— 昨天的队列今天接着背没意义 */
+/* 断点留 24 小时。用「过了多久」而不是「是不是同一天」——
+   23:50 背到一半、00:10 回来，队列不该白白作废。 */
+const RESUME_TTL = 24 * 3600 * 1000;
 function resumePoint() {
   const s = DB.sess;
-  if (!s || s.day !== todayStr() || !s.ids || !s.ids.length) return null;
+  if (!s || !s.ids || !s.ids.length) return null;
+  if (Date.now() - (s.ts || 0) > RESUME_TTL) return null;
   if (!(s.i > 0) || s.i >= s.ids.length) return null;
   return s;
 }
@@ -2378,11 +2386,15 @@ function startGram(kind, level, list, startAt) {
 function gEnd() {
   audioStop();
   GSes.on = false;
-  clearSessionPoint();
+  // 同 endSession：✕ 中途退出要留着断点，走到结算才算结束
   $('#study-wrap').style.display = 'none';
   $('#study-wrap').innerHTML = '';
   const s = GSes.stats;
-  toast(s ? ('本次 ' + (s.right + s.wrong) + ' 题　正确 ' + s.right) : '已结束');
+  const done = s ? (s.right + s.wrong) : 0;
+  const rp = resumePoint();
+  toast(done
+    ? ('本次 ' + done + ' 题　正确 ' + s.right + (rp ? '　·　首页可以接着来' : ''))
+    : '已结束');
   render();
 }
 
