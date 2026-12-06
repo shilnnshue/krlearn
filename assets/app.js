@@ -829,7 +829,7 @@ function startSession(kind, list) {
     on: true, queue: q.map(w => w.id), i: 0, kind,
     stats: { right: 0, wrong: 0, mk: mode === 'quick' && kind !== 'test' ? 'quick' : 'quiz' },
     phase: '', cur: null, quiz: null, marked: false,
-    rec: {}, quizOf: {}, stamp: 0
+    rec: {}, quizOf: {}, stamp: 0, miss: []
   });
   $('#study-wrap').style.display = 'flex';
   nextCard();
@@ -1212,8 +1212,21 @@ function renderQuizReview() {
   </div>`;
 }
 
+/* 这一轮答错的词。单独用 Ses.miss 记，不读 Ses.rec ——
+   rec 还兼着「这题答过没有 → 只读回顾」的判断，快速自评塞进去会走坏回顾卡。 */
+function resultWrongIds() {
+  return (Ses.miss || []).slice();
+}
+
+function noteMiss(id) {
+  if (!id) return;
+  Ses.miss = Ses.miss || [];
+  if (Ses.miss.indexOf(id) < 0) Ses.miss.push(id);
+}
+
 function renderResult() {
   const s = Ses.stats;
+  const wrongIds = resultWrongIds();
   const total = s.right + s.wrong;
   const skipped = Math.max(0, Ses.queue.length - total);
   const pct = total ? Math.round(s.right / total * 100) : 0;
@@ -1227,7 +1240,8 @@ function renderResult() {
       <div class="sg card"><div class="n" style="color:var(--warn)">${s.wrong}</div><div class="l">答错</div></div>
     </div>
     ${skipped ? `<div style="margin-top:14px;font-size:12.5px;color:var(--muted)">另有 ${skipped} 个词滑过去了，没算进正确率，下次还会出现</div>` : ''}
-    <button class="btn btn-primary btn-block mainbtn" style="margin-top:34px" data-ses="close">完成</button>
+    ${wrongIds.length ? `<button class="btn btn-primary btn-block" style="margin-top:30px" data-reswrong="1">只练这次错的 ${wrongIds.length} 个</button>` : ''}
+    <button class="btn ${wrongIds.length ? 'btn-ghost' : 'btn-primary'} btn-block${wrongIds.length ? '' : ' mainbtn'}" style="margin-top:${wrongIds.length ? 12 : 34}px" data-ses="close">完成</button>
   </div>`;
 }
 
@@ -1252,6 +1266,13 @@ function bindStudy() {
     };
   });
   box.querySelectorAll('[data-ses]').forEach(b => { b.onclick = () => { if (b.dataset.ses === 'close') endSession(); }; });
+  // 结算页「只练这次错的」：先把 id 抄出来再开会话，startSession 会重置 Ses.rec
+  const rw = box.querySelector('[data-reswrong]');
+  if (rw) rw.onclick = () => {
+    const ids = resultWrongIds();
+    if (!ids.length) { toast('这次没有答错的'); return; }
+    startSession('hist', ids);
+  };
   box.querySelectorAll('.opt').forEach(b => { b.onclick = () => pickOption(b); });
   box.querySelectorAll('.match-grid .m').forEach(b => { b.onclick = () => tapMatch(b); });
   box.querySelectorAll('[data-slide]').forEach(b => {
@@ -1322,6 +1343,7 @@ function pickOption(btn) {
   }
 
   Ses.rec[Ses.i] = { quiz: q, correct, picked: btn.dataset.opt };
+  if (!correct) noteMiss(Ses.cur.id);
   const sk = $('#study-wrap [data-act="skip"]');
   if (sk) sk.remove();                       // 答完了就没有「跳过」可点
   if (correct) Ses.stats.right++; else Ses.stats.wrong++;
@@ -1397,6 +1419,7 @@ function finishMatch() {
   const q = Ses.quiz, w = Ses.cur;
   const ok = !q.miss;
   Ses.rec[Ses.i] = { quiz: q, correct: ok, picked: null };
+  if (!ok) noteMiss(w.id);
   const sk = $('#study-wrap [data-act="skip"]');
   if (sk) sk.remove();
   if (ok) Ses.stats.right++; else Ses.stats.wrong++;
@@ -1440,6 +1463,7 @@ function answer(rating) {
   }
   Ses.stats.right += (rating >= 3 ? 1 : 0);
   Ses.stats.wrong += (rating < 3 ? 1 : 0);
+  if (rating < 3) noteMiss(w.id);
   Ses.i++;
   nextCard();
 }
@@ -1749,6 +1773,8 @@ function viewList(kind) {
   TITLES.list = cfg[0];
   const list = deckWords().filter(cfg[1]);
   if (kind === 'wrong') list.sort((a, b) => DB.progress[b.id].wrong - DB.progress[a.id].wrong);
+  const missOf = {};
+  if (kind === 'wrong') list.forEach(w => { missOf[w.id] = lastMissDay(w.id); });
   const shown = list.slice(0, listLimit);
 
   return `
@@ -1758,7 +1784,7 @@ function viewList(kind) {
       <div class="row">
         <div class="r-main click" data-entry="${w.id}">
           <div class="r-title kr" style="font-size:16px">${esc(w.korean)}</div>
-          <div class="r-sub">${esc(w.chinese)}${DB.progress[w.id] && DB.progress[w.id].wrong ? '　·　错 ' + DB.progress[w.id].wrong + ' 次' : ''}</div>
+          <div class="r-sub">${esc(w.chinese)}${DB.progress[w.id] && DB.progress[w.id].wrong ? '　·　错 ' + DB.progress[w.id].wrong + ' 次' : ''}${missOf[w.id] ? '　·　最近错 ' + relDay(missOf[w.id]) : ''}</div>
         </div>
         ${statePill(w)}
         ${kind === 'mastered' ? `<button class="pill" data-master="${w.id}" style="cursor:pointer">移回</button>` : ''}
@@ -2589,6 +2615,28 @@ function histDays() {
   return Object.keys(h)
     .filter(k => { const x = h[k]; return x && ((x.n || []).length || (x.r || []).length || (x.w || []).length); })
     .sort().reverse();
+}
+
+/* 紧凑的相对日期：今天 / 昨天 / 3 天前 / 8/12 —— 列表行里放得下 */
+function relDay(k) {
+  const t = new Date(k + 'T00:00:00');
+  if (isNaN(t.getTime())) return k;
+  const now = new Date(); now.setHours(0, 0, 0, 0);
+  const diff = Math.round((now - t) / 86400000);
+  if (diff <= 0) return '今天';
+  if (diff === 1) return '昨天';
+  if (diff < 30) return diff + ' 天前';
+  return (t.getMonth() + 1) + '/' + t.getDate();
+}
+
+/* 这个词最近一次答错是哪天（靠 hist 反查，没有就返回 null） */
+function lastMissDay(id) {
+  const h = DB.hist || {};
+  const keys = Object.keys(h).sort().reverse();
+  for (let i = 0; i < keys.length; i++) {
+    if ((h[keys[i]].w || []).indexOf(id) >= 0) return keys[i];
+  }
+  return null;
 }
 
 function histLabel(k) {

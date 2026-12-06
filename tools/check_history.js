@@ -55,7 +55,8 @@ const dayKey = (back) => {
   };
 
   // ================= 第一轮：学 4 个 + 故意错 1 个 =================
-  let s = await boot(null);
+  // 每日新词上限压到 5，一轮就只有 5 张卡，跑完能立刻看到结算页
+  let s = await boot(JSON.stringify({ settings: { newPerDay: 5 } }));
   let { win, q, qa, nav, wait } = s;
 
   console.log('== 学 4 个词 + 故意错 1 个 ==');
@@ -77,7 +78,23 @@ const dayKey = (back) => {
   const missedKo = wd5 ? wd5.textContent.trim() : '';
   const un = q('[data-act="unknown"]');
   ok('快速模式有「不认识」', !!un);
-  if (un) { un.click(); await wait(420); }
+  if (un) { un.click(); await wait(460); }
+
+  console.log('\n== 结算页「只练这次错的」 ==');
+  const resTxt = (q('#study-wrap .study-body') || {}).textContent.replace(/\s+/g, ' ').trim();
+  ok('走完一轮到结算页', /正确率/.test(resTxt), resTxt.slice(0, 40));
+  const rwBtn = q('#study-wrap [data-reswrong]');
+  ok('结算页有「只练这次错的」', !!rwBtn, rwBtn ? rwBtn.textContent.trim() : '无');
+  ok('按钮数字是错的个数（1 个）', !!rwBtn && /1\s*个/.test(rwBtn.textContent), rwBtn ? rwBtn.textContent.trim() : '');
+  if (rwBtn) {
+    rwBtn.click();
+    await wait(500);
+    const rp = (q('#study-wrap .study-top > div:last-child') || {}).textContent || '';
+    ok('只排答错的那 1 个', /1\s*\/\s*1/.test(rp), rp.trim());
+    // hist 会话对已学的词直接出题（不走正面卡），有题面/选项就算正常
+    const hasQ = !!(q('#study-wrap .flashcard') || q('#study-wrap .q-stem'));
+    ok('确实出了一道题', hasQ);
+  }
   const c = q('#study-wrap [data-ses="close"]');
   if (c) c.click();
   await wait(300);
@@ -172,12 +189,21 @@ const dayKey = (back) => {
     if (q('#study-wrap [data-ses="close"]')) { q('#study-wrap [data-ses="close"]').click(); await wait(300); }
   }
 
+  console.log('\n== 错题集显示最近错在哪天 ==');
+  await nav('list/wrong');
+  const wrow = q('#view .row');
+  const wsub = wrow ? wrow.textContent.replace(/\s+/g, ' ').trim() : '';
+  ok('错题集列出这个词', !!wrow, wsub.slice(0, 40));
+  ok('行上写了最近错是哪天', /最近错\s*今天/.test(wsub), wsub);
+
   ok('第一轮没有 JS 报错', s.errs.length === 0, s.errs.slice(0, 2).join(' | '));
   win.close();
 
   // ================= 第二轮：带着 140 天旧记录启动 =================
   console.log('\n== 记录不会无限长 ==');
   const seed = JSON.parse(win.localStorage.getItem(SKEY) || '{}');
+  // 第一轮把新词上限压到 5 并用完了，这一轮得放开，不然没有新词可学、也就不会触发 save
+  seed.settings = Object.assign({}, seed.settings, { newPerDay: 20 });
   seed.hist = {};
   for (let i = 1; i <= 140; i++) seed.hist[dayKey(i)] = { n: ['w0001'], r: [], w: [] };
   seed.hist[dayKey(0)] = { n: ['w0002'], r: [], w: [] };
