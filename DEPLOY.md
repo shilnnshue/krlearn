@@ -125,12 +125,24 @@ https://krlearn.pages.dev
 cd "D:/workbuddy工作台/2026-11-22-20-01-46/krlearn"
 
 bash tools/check_all.sh            # 先本地验一遍（数据 + 视图 + 音频）
+python tools/stamp.py              # 给 css/js 换版本号，见下面
 git add -A
 git commit -m "补 50 个 TOPIK 中级词"
 git push
 ```
 
 推送后 Cloudflare 自动重新部署，**只传变化的文件**（音频没动就一条都不重传），通常 1–3 分钟。
+
+### 为什么要跑 `tools/stamp.py`
+
+静态资源被浏览器缓存 10 分钟（GitHub Pages 的 `Cache-Control: max-age=600`）。
+不换版本号的话，你推完代码在手机上打开，看到的还是旧的那份 —— 很容易当成
+「怎么改了没生效 / 是不是出 bug 了」。
+
+`stamp.py` 会把 `index.html` 里三条引用改成 `assets/app.js?v=<git 短 hash>`，
+URL 变了浏览器就必须重新下载。提交后自己也能立刻看到最新版。
+
+> 手机上想马上看最新：下拉刷新。还不行就关掉标签页重开（有些内置浏览器会一直用内存里的那份）。
 
 > 注意：如果改了词库导致 id 重排，**必须先跑音频修复**，否则线上会出现「词和音频对不上」。
 > 具体见 README 的「加词前必读」那一节。上传前本地 `python tools/audit_audio.py --stale` 确认 0 条。
