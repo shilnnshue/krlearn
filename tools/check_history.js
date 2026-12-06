@@ -196,6 +196,38 @@ const dayKey = (back) => {
   ok('错题集列出这个词', !!wrow, wsub.slice(0, 40));
   ok('行上写了最近错是哪天', /最近错\s*今天/.test(wsub), wsub);
 
+  console.log('\n== 首页那块显示「今天学了几个」，不是「还剩几个」 ==');
+  // 以前显示的是 newRemain()，学满额度就变成 0 —— 看着像「今天啥也没学、进度没记住」
+  await nav('home');
+  const newTile = q('[data-act="new"]');
+  const tileTxt = newTile ? newTile.textContent.replace(/\s+/g, ' ').trim() : '';
+  ok('显示今日新学的累计数', /^5\s*今日新学/.test(tileTxt), tileTxt);
+  ok('不再是 0', !/^0\s/.test(tileTxt), tileTxt);
+  ok('带上每日上限', /\/\s*5/.test(tileTxt), tileTxt);
+
+  console.log('\n== 词条页摊开这个词的记忆轨迹 ==');
+  const rowOf = t => qa('#view .row').find(r => {
+    const h = r.querySelector('.r-title');
+    return h && h.textContent.trim() === t;
+  });
+  const valOf = r => ((r && r.querySelector('.r-val')) || {}).textContent || '';
+  if (missId) {
+    await nav('entry/' + missId);
+    const fRow = rowOf('首次学习'), rRow = rowOf('最近复习'), mRow = rowOf('最近答错');
+    ok('有「首次学习」一行', !!fRow, valOf(fRow).replace(/\s+/g, ' ').trim());
+    ok('首次学习就是今天', /今天/.test(valOf(fRow)), valOf(fRow).replace(/\s+/g, ' ').trim());
+    ok('有「最近复习」一行', !!rRow, valOf(rRow).trim());
+    ok('最近复习是今天', /今天/.test(valOf(rRow)), valOf(rRow).trim());
+    ok('有「最近答错」一行', !!mRow, valOf(mRow).trim());
+    ok('最近答错是今天', /今天/.test(valOf(mRow)), valOf(mRow).trim());
+  }
+
+  // 语法不该占今天的新词额度：学完 5 个词 + 1 条语法，新词额度应该只被词用掉
+  await nav('home');
+  const tile2 = q('[data-act="new"]');
+  const tile2Txt = tile2 ? tile2.textContent.replace(/\s+/g, ' ').trim() : '';
+  ok('背过语法也不会把新词额度算多', /^5[^\d]/.test(tile2Txt), tile2Txt);
+
   ok('第一轮没有 JS 报错', s.errs.length === 0, s.errs.slice(0, 2).join(' | '));
   win.close();
 

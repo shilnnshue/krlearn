@@ -304,8 +304,17 @@ function freshWords() {
   return deckWords().filter(w => { const p = DB.progress[w.id]; return !p || p.state === ST.New; });
 }
 function todayLog() { return DB.log[todayStr()] || { new: 0, review: 0 }; }
+/* 今天新学了几个「词」。语法也走 bumpLog，会算进 log.new 里，
+   但语法不该占今天的新词额度，所以按 hist 里的 w 前缀重新数一遍。
+   老存档没有 hist 就退回 log 的计数。 */
+function todayNewWords() {
+  const t = todayStr();
+  const h = DB.hist && DB.hist[t];
+  if (!h) return todayLog().new || 0;
+  return (h.n || []).filter(id => id.charAt(0) === 'w').length;
+}
 function newRemain() {
-  return Math.max(0, Math.min(DB.settings.newPerDay - (todayLog().new || 0), freshWords().length));
+  return Math.max(0, Math.min(DB.settings.newPerDay - todayNewWords(), freshWords().length));
 }
 function learnedCount() {
   return deckWords().filter(w => { const p = DB.progress[w.id]; return p && p.state !== ST.New; }).length;
@@ -711,6 +720,7 @@ function viewHome() {
   const learned = learnedCount();
   const due = dueWords().length;
   const nr = newRemain();
+  const todayNew = todayNewWords();
   const freshTotal = freshWords().length;
   const gAll = DATA.grammar || [];
   const gLearned = gAll.filter(g => gSeen(g)).length;
@@ -728,7 +738,7 @@ function viewHome() {
       <div class="n">${due}</div><div class="l">等待复习${due > 0 ? '（长按顺延）' : ''}</div>
     </div>
     <div class="s new click ${nr === 0 ? 'zero' : ''}" data-act="new">
-      <div class="n">${nr}</div><div class="l">今日学习</div>
+      <div class="n">${todayNew}</div><div class="l">今日新学 / ${DB.settings.newPerDay}</div>
     </div>
   </div>
 
@@ -1682,6 +1692,10 @@ function viewEntry(id) {
   const cj = DATA.conj[id];
   const p = progOf(id);
   const exs = w.examples || [];
+  // 「我明明学过了」——把轨迹摊开给他看：哪天开始学的、最近一次复习、错过几次、下次什么时候回来
+  const firstDay = p ? firstLearnDay(id) : null;
+  const lastRevDay = p && p.last_review ? dayStr(p.last_review) : null;
+  const lastMiss = p && p.wrong > 0 ? lastMissDay(id) : null;
 
   let conjHtml = '';
   if (cj) {
@@ -1753,7 +1767,11 @@ function viewEntry(id) {
     <div class="row click" data-star="${id}"><div class="r-main"><div class="r-title">${p && p.starred ? '★ 已在生词本' : '☆ 加入生词本'}</div></div></div>
     <div class="row click" data-master="${id}"><div class="r-main"><div class="r-title">${p && p.mastered ? '↩ 取消已掌握' : '✓ 标记为已掌握'}</div><div class="r-sub">${p && p.mastered ? '会重新进入复习队列' : '不再出现在学习与复习里'}</div></div></div>
     <div class="row click" data-note="${id}"><div class="r-main"><div class="r-title">我的笔记</div><div class="r-sub">${(DB.notes[id] || []).map(n => esc(n.text)).join(' / ') || '暂无'}</div></div>${ICON.chev}</div>
-    ${p ? `<div class="row"><div class="r-main"><div class="r-title">学习状态</div><div class="r-sub">复习 ${p.reps} 次　遗忘 ${p.lapses} 次　难度 ${p.difficulty.toFixed(1)}</div></div><div class="r-val">${esc(intervalText(id))}</div></div>` : ''}
+    ${p ? `<div class="row"><div class="r-main"><div class="r-title">学习状态</div><div class="r-sub">复习 ${p.reps} 次　遗忘 ${p.lapses} 次　难度 ${p.difficulty.toFixed(1)}</div></div></div>
+    <div class="row"><div class="r-main"><div class="r-title">下次复习</div></div><div class="r-val">${esc(intervalText(id))}</div></div>
+    <div class="row"><div class="r-main"><div class="r-title">首次学习</div></div><div class="r-val">${firstDay ? esc(dayLabel(firstDay)) + '　' + esc(relDay(firstDay)) : '—'}</div></div>
+    <div class="row"><div class="r-main"><div class="r-title">最近复习</div></div><div class="r-val">${lastRevDay ? esc(relDay(lastRevDay)) : '—'}</div></div>
+    ${p.wrong > 0 ? `<div class="row"><div class="r-main"><div class="r-title">最近答错</div><div class="r-sub">累计错 ${p.wrong} 次</div></div><div class="r-val">${lastMiss ? esc(relDay(lastMiss)) : '—'}</div></div>` : ''}` : ''}
   </div>`;
 }
 
@@ -2637,6 +2655,24 @@ function lastMissDay(id) {
     if ((h[keys[i]].w || []).indexOf(id) >= 0) return keys[i];
   }
   return null;
+}
+
+/* 这个词第一次出现在记录里是哪天（hist 只留 120 天，更早的查不到） */
+function firstLearnDay(id) {
+  const h = DB.hist || {};
+  const keys = Object.keys(h).sort();
+  for (let i = 0; i < keys.length; i++) {
+    const x = h[keys[i]] || {};
+    if ((x.n || []).indexOf(id) >= 0 || (x.r || []).indexOf(id) >= 0) return keys[i];
+  }
+  return null;
+}
+
+/* 完整日期：11 月 20 日 —— 词条页的「首次学习」用它，比相对日期更适合当锚点 */
+function dayLabel(k) {
+  const t = new Date(k + 'T00:00:00');
+  if (isNaN(t.getTime())) return k;
+  return (t.getMonth() + 1) + ' 月 ' + t.getDate() + ' 日';
 }
 
 function histLabel(k) {
