@@ -113,6 +113,11 @@ const dueCard = (ko, when) => ({
   const now1 = cardWord(q);
   ok('重新点纯背，第一张换了词', !!now1 && now1 !== firstOfRound, firstOfRound + ' → ' + now1);
   ok('队列只剩没学过的（单轮封顶 20）', /1\s*\/\s*20/.test(pageNo(q)), pageNo(q));
+  // 背过的词绝不能再进队列 —— 这是「背来背去还是同一批」的直接断言
+  const q2 = (win.__krQueue ? win.__krQueue() : []);
+  const learnedIds = Object.keys(JSON.parse(win.localStorage.getItem(SKEY) || '{}').progress || {});
+  ok('队列里没有一个已背过的词', q2.length > 0 && q2.every(id => learnedIds.indexOf(id) < 0),
+    '队列 ' + q2.length + ' 个 / 已学 ' + learnedIds.length + ' 个');
   const close2 = q('#study-wrap [data-ses="close"]');
   if (close2) { close2.click(); await wait(300); }
   win.close();
@@ -186,43 +191,63 @@ const dueCard = (ko, when) => ({
   });
   s = await boot(seed5); win = s.win; q = s.q; wait = s.wait; nav = s.nav;
   await nav('home');
-  ok('今日新学已经满了', txt(q, '.stat2 .s.new .n') === '1' && /\/\s*1\s*$/.test(txt(q, '.stat2 .s.new .l')), txt(q, '.stat2 .s.new'));
-  // 纯背是「先整体过一遍」，不该被额度卡住 —— 主按钮必须还是「开始背词」，不能变成「开始复习」
+  ok('今日新学数着走', txt(q, '.stat2 .s.new .n') === '1' && !/\//.test(txt(q, '.stat2 .s.new .l')), txt(q, '.stat2 .s.new'));
+  // 今天已经背过一轮了，主按钮必须还能背新词 —— 不能变成「开始复习」或「任务完成了」
   const lbl5 = txt(q, '[data-act="start"]');
-  ok('额度满了，主按钮还是「开始背词」不是「开始复习」', /开始背词\s*·\s*纯背\s*\d+\s*个新词/.test(lbl5), lbl5);
-  q('[data-act="pure"]').click();
+  ok('背过一轮，主按钮还是「开始背词」', /开始背词\s*·\s*纯背\s*\d+\s*个新词/.test(lbl5), lbl5);
+  q('[data-act="start"]').click();
   await wait(500);
   const shown5 = cardWord(q);
-  ok('纯背给的是新词，不是那张到期的', !!shown5 && shown5 !== dueKo, '给了 ' + shown5);
-  ok('单轮仍是 20 个，不会一口气冲掉整个词本', /1\s*\/\s*20/.test(pageNo(q)), pageNo(q));
-  // 翻一张 → 今日新学要涨到 2（超过上限 1），并且明确标出来
+  ok('点主按钮给的是新词，不是那张到期的', !!shown5 && shown5 !== dueKo, '给了 ' + shown5);
+  ok('一轮按「每轮新词数」给（这里设的是 1）', /1\s*\/\s*1/.test(pageNo(q)), pageNo(q));
+  // 翻一张 → 今日新学要涨到 2
   const card5 = q('#study-wrap .flashcard');
   if (card5) { card5.click(); await wait(350); }
   const close5 = q('#study-wrap [data-ses="close"]');
   if (close5) { close5.click(); await wait(350); }
   await nav('home');
-  ok('背过之后今日新学涨过上限', txt(q, '.stat2 .s.new .n') === '2', txt(q, '.stat2 .s.new'));
-  ok('超过上限时标「已超」，不装作没超', /已超/.test(txt(q, '.stat2 .s.new .l')), txt(q, '.stat2 .s.new .l'));
-  ok('首页说明了纯背不受上限限制', /纯背不受上限限制/.test(txt(q, '.start-hint')), txt(q, '.start-hint'));
+  ok('背过之后今日新学涨到 2', txt(q, '.stat2 .s.new .n') === '2', txt(q, '.stat2 .s.new'));
+  ok('背完一轮还能继续（主按钮仍是开始背词）', /开始背词/.test(txt(q, '[data-act="start"]')), txt(q, '[data-act="start"]'));
   win.close();
 
-  // ---------- 六、经典模式额度用完 → 「今天还想背」一键多给 ----------
-  console.log('\n== 六、经典模式额度用完还有出口 ==');
+  // ---------- 六、经典模式也一样：背满照样能接着背 ----------
+  console.log('\n== 六、经典模式背满了也能接着背 ==');
   const seed6 = JSON.stringify({
-    settings: { deck: 'yonsei1', newPerDay: 1, mode: 'classic' },
-    hist: { [today()]: { n: ['w0002'], r: [], w: [] } },
-    log: { [today()]: { new: 1, review: 0 } },
+    settings: { deck: 'yonsei1', newPerDay: 20, mode: 'classic' },
+    progress: { w0001: dueCard(dueKo, Date.now() - 3600000) },
+    hist: { [today()]: { n: ['w0002', 'w0003', 'w0004'], r: [], w: [] } },
+    log: { [today()]: { new: 3, review: 0 } },
   });
   s = await boot(seed6); win = s.win; q = s.q; wait = s.wait; nav = s.nav;
   await nav('home');
-  ok('额度满了主按钮变成复习/完成', !/开始背词/.test(txt(q, '[data-act="start"]')), txt(q, '[data-act="start"]'));
-  ok('给出了「今天还想背」的按钮', !!q('[data-act="morenew"]'), txt(q, '[data-act="morenew"]'));
-  q('[data-act="morenew"]').click();
+  ok('今日新学是 3', txt(q, '.stat2 .s.new .n') === '3', txt(q, '.stat2 .s.new'));
+  ok('主按钮仍是「开始背词」', /开始背词\s*·\s*新学\s*\d+\s*个/.test(txt(q, '[data-act="start"]')), txt(q, '[data-act="start"]'));
+  q('[data-act="start"]').click();
   await wait(500);
-  ok('点了就给新词', !!cardWord(q), cardWord(q));
-  ok('这一轮 20 个', /1\s*\/\s*20/.test(pageNo(q)), pageNo(q));
+  ok('点了就给新词', !!cardWord(q) && cardWord(q) !== dueKo, cardWord(q));
   const close6 = q('#study-wrap [data-ses="close"]');
   if (close6) { close6.click(); await wait(300); }
+  win.close();
+
+  // ---------- 七、续学不能把已背过的词重播一遍 ----------
+  console.log('\n== 七、「接着来」不重播已背过的词 ==');
+  // 断点里故意混一个已经背过的 w0001，续学队列必须把它剔掉
+  const seed7 = JSON.stringify({
+    settings: { deck: 'yonsei1', newPerDay: 20, mode: 'pure' },
+    progress: { w0001: Object.assign(dueCard(dueKo, Date.now() + 86400000), { state: 2, reps: 1 }) },
+    sess: { day: today(), g: 0, kind: 'pure', ids: ['w0001', 'w0002', 'w0003'], i: 1, ts: Date.now() },
+  });
+  s = await boot(seed7); win = s.win; q = s.q; wait = s.wait; nav = s.nav;
+  await nav('home');
+  ok('首页有「接着来」', !!q('[data-act="resume"]'), txt(q, '[data-act="resume"]'));
+  q('[data-act="resume"]').click();
+  await wait(500);
+  const first7 = cardWord(q);
+  ok('续学第一张不是那个已经背过的词', !!first7 && first7 !== dueKo, '给了 ' + first7);
+  const q7 = (win.__krQueue ? win.__krQueue() : []);
+  ok('续学队列保持原顺序，不重新洗牌', q7.length === 3 && q7[0] === 'w0001', q7.join(','));
+  const close7 = q('#study-wrap [data-ses="close"]');
+  if (close7) { close7.click(); await wait(300); }
   win.close();
 
   ok('全程没有 JS 报错', s.errs.length === 0, s.errs.slice(0, 2).join(' | '));

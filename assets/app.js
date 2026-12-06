@@ -376,9 +376,34 @@ const DATA = { letters: null, words: [], decks: [], conj: {}, wordMap: {} };
 
 function allDecks() { return [...DATA.decks, ...DB.customDecks]; }
 function curDeck() { return allDecks().find(d => d.id === DB.settings.deck) || allDecks()[0]; }
+
+/* 词本里的「一个词」= 一个韩文原形，不是一个 id。
+   词库里同形不同义被拆成了多条：그 既是「那个」也是「他」，이 有四个义项，
+   国语院 A 级 709 条里有 61 组这样的。按 id 判断「背过没背过」，
+   就会出现「这个词明明背过了，下一轮又冒出来」—— 用户的原话是「有毒一样反复出现」。
+   所以这里按韩文原形去重，一个词形只算一个词。
+   已经有进度的那条优先留下，免得用户背过的那条被剔掉、换个 id 重新来一遍。 */
+function dedupeByKo(list) {
+  const byKo = new Map();
+  list.forEach(w => {
+    if (!w) return;
+    const cur = byKo.get(w.korean);
+    if (!cur) { byKo.set(w.korean, w); return; }
+    const pc = DB.progress[cur.id], pw = DB.progress[w.id];
+    const learnedCur = pc && pc.state !== ST.New;
+    const learnedNew = pw && pw.state !== ST.New;
+    if (!learnedCur && learnedNew) byKo.set(w.korean, w);
+  });
+  return Array.from(byKo.values());
+}
 function deckWords() {
   const d = curDeck(); if (!d) return [];
-  return (d.words || []).map(id => DATA.wordMap[id]).filter(Boolean);
+  return dedupeByKo((d.words || []).map(id => DATA.wordMap[id]).filter(Boolean));
+}
+/* 某个词本按词形去重后有多少个词（首页分母、词本页数字都用它） */
+function deckSize(d) {
+  if (!d) return 0;
+  return dedupeByKo((d.words || []).map(id => DATA.wordMap[id]).filter(Boolean)).length;
 }
 function word(id) { return DATA.wordMap[id]; }
 
@@ -439,8 +464,12 @@ function todayNewWords() {
   if (!h) return todayLog().new || 0;
   return (h.n || []).filter(id => id.charAt(0) === 'w').length;
 }
-function newRemain() {
-  return Math.max(0, Math.min(DB.settings.newPerDay - todayNewWords(), freshWords().length));
+/* 一轮给多少个新词。
+   这个数以前被当成「每天最多学多少」——背满 20 个，主按钮就变成「开始复习」，
+   想接着学只能去设置里把数字往上调。用户的原话是「不像老是调那个数字了」。
+   现在它只是「这一轮给多少」：想接着背就再点一次，不用动设置。 */
+function roundSize() {
+  return Math.max(1, Math.min(DB.settings.newPerDay, freshWords().length));
 }
 function learnedCount() {
   return deckWords().filter(w => { const p = DB.progress[w.id]; return p && p.state !== ST.New; }).length;
@@ -625,6 +654,8 @@ window.__krHl = (form, sent, hi) => {
   const s = gMarkCharSpan(sent, form);
   return s ? sent.slice(s[0], s[1]) : null;
 };
+// 只读钩子：当前这一轮的队列（验收脚本用它确认「背过的词没被塞回来」）
+window.__krQueue = () => (typeof Ses !== 'undefined' && Ses.on ? Ses.queue.slice() : []);
 
 document.addEventListener('click', e => {
   // 例句里的可点词：只弹词卡，不触发整句朗读
@@ -851,10 +882,10 @@ function render() {
 function viewHome() {
   const d = curDeck();
   const ls = libStats();
-  const total = d ? (d.words || []).length : 0;
+  const total = deckSize(d);
   const learned = learnedCount();
   const due = dueWords().length;
-  const nr = newRemain();
+  const nr = roundSize();          // 这一轮给几个新词
   const todayNew = todayNewWords();
   const freshTotal = freshWords().length;
   const gAll = DATA.grammar || [];
@@ -863,14 +894,14 @@ function viewHome() {
   const starredN = Object.keys(DB.progress).filter(k => DB.progress[k].starred).length;
   const wrongN = deckWords().filter(w => { const p = DB.progress[w.id]; return p && p.wrong > 0; }).length;
 
-  // 主按钮得名副其实。以前它是「有到期复习就先复习」，于是纯背/学新词的人
-  // 一点「开始背词」出来的全是旧词，当然觉得「这不就是复习模式」。
-  // 纯背不看每日额度：它给的是「词本里还剩多少没背过的」，单轮 20 个。
+  // 主按钮只有一个意思：接着背新词。
+  // 以前它是「有到期复习就先复习」，于是纯背/学新词的人一点就满屏旧词；
+  // 后来又按「每日额度」把它变成「今天的任务完成了」—— 照样点不动。
+  // 现在只要词本还有没背过的，它就一直给新词，背完一轮再点就是下一批。
   const pureMode = DB.settings.mode === 'pure';
-  const pureN = Math.min(freshTotal, 20);
-  const startLabel = pureMode
-    ? (pureN > 0 ? '开始背词 · 纯背 ' + pureN + ' 个新词' : (due > 0 ? '开始复习 · 到期 ' + due + ' 个' : '这个词本的新词都背过了'))
-    : (nr > 0 ? '开始背词 · 新学 ' + nr + ' 个' : (due > 0 ? '开始复习 · 到期 ' + due + ' 个' : '今天的任务完成了'));
+  const startLabel = nr > 0
+    ? (pureMode ? '开始背词 · 纯背 ' + nr + ' 个新词' : '开始背词 · 新学 ' + nr + ' 个')
+    : (due > 0 ? '开始复习 · 到期 ' + due + ' 个' : '这个词本的新词都背过了');
 
   return `
   <div class="hero">
@@ -884,8 +915,8 @@ function viewHome() {
     <div class="s due click ${due === 0 ? 'zero' : ''}" data-act="review" data-longpress="due">
       <div class="n">${due}</div><div class="l">等待复习${due > 0 ? '（长按顺延）' : ''}</div>
     </div>
-    <div class="s new click ${nr === 0 ? 'zero' : ''}" data-act="new">
-      <div class="n">${todayNew}</div><div class="l">今日新学 / ${DB.settings.newPerDay}${todayNew > DB.settings.newPerDay ? ' 已超' : ''}</div>
+    <div class="s new click" data-act="new">
+      <div class="n">${todayNew}</div><div class="l">今日新学</div>
     </div>
   </div>
 
@@ -903,13 +934,8 @@ function viewHome() {
   })()}
 
   <button class="btn btn-primary btn-block mainbtn" data-act="start">${startLabel}</button>
-  ${!pureMode && nr === 0 && freshTotal > 0 ? `
-  <button class="btn btn-ghost btn-block morenew" data-act="morenew">
-    今天还想背 · 再给 ${Math.min(freshTotal, 20)} 个新词 ›
-  </button>
-  <div class="start-hint">每日新词上限是 ${DB.settings.newPerDay} 个（防复习堆积）。想多背就点上面那个，或者去设置里调高。</div>` : ''}
   ${due > 0 && nr > 0 ? `<div class="start-hint">另有 ${due} 个到期的复习，点上面「等待复习」单独练</div>` : ''}
-  ${pureMode && todayNew > DB.settings.newPerDay ? `<div class="start-hint">今天已经背了 ${todayNew} 个（每日上限 ${DB.settings.newPerDay}）· 纯背不受上限限制</div>` : ''}
+  ${nr > 0 && todayNew >= DB.settings.newPerDay ? `<div class="start-hint">今天已经背了 ${todayNew} 个 · 想接着背就再点一次上面那个</div>` : ''}
 
   <div class="quick">
     <button class="btn btn-ghost" data-act="pure">纯背模式</button>
@@ -989,12 +1015,28 @@ const Ses = {
 function startSession(kind, list, startAt) {
   if (typeof GSes !== 'undefined' && GSes.on) GSes.on = false;   // 别两层会话叠在一起
   const mode = DB.settings.mode;
+  const resumeIn = kind === 'resume';     // kind 会被还原成纯背/经典，先记一笔
   let q = [];
   if (kind === 'resume') {
-    // 断点续学：队列原样搬回来，顺序不能打乱，否则「第几张」就对不上了
+    // 断点续学：队列顺序不能打乱，否则「第几张」就对不上了。
+    // 但断点里可能混着「其实已经背过了」的词（在别的入口背的、或者断点是旧版本留下的），
+    // 那就把它们剔掉 —— 续学不是重播，背过的别再让人看一遍。
     const byId = {};
     DATA.words.forEach(w => { byId[w.id] = w; });
-    q = (list || []).map(id => byId[id]).filter(Boolean);
+    const all = (list || []).map(id => byId[id]).filter(Boolean);
+    /* 断点里的前段可能其实已经背过了（页面开着的时候在别处背了几张、
+       或者断点是旧版本留下的）。把起点往后挪到第一张没背过的，
+       别让人续学的时候又把刚背的看一遍。
+       注意不能把队列本身裁短 —— 页码是按 ids 下标算的，裁了就对不上了。 */
+    let k = Math.max(0, startAt || 0);
+    const learned = w => { const p = DB.progress[w.id]; return !!p && p.state !== ST.New; };
+    while (k < all.length && learned(all[k])) k++;
+    if (k >= all.length) { q = []; }
+    else { q = all; startAt = k; }
+    /* 还原成当时那种模式。续学如果一直挂着 'resume' 这个 kind，
+       nextCard() 认不出 'pure'，会按经典模式出四选一 —— 明明是纯背，续上却变成测验。 */
+    const sk = (DB.sess && DB.sess.kind) || 'new';
+    if (sk !== 'test' && sk !== 'resume') kind = sk;
   }
   else if (kind === 'hist') {
     // 学习记录页「把这天的词再练一遍」：按给定 id 出题，顺序打乱
@@ -1002,32 +1044,19 @@ function startSession(kind, list, startAt) {
     DATA.words.forEach(w => { byId[w.id] = w; });
     q = shuffle((list || []).map(id => byId[id]).filter(Boolean));
   }
-  else if (kind === 'new') {
-    // 允许显式给队列：首页「今天再背 20 个」要越过每日额度时走这里。
-    // 不给 list 就照旧按额度取。
-    if (list && list.length) {
-      const byId = {};
-      DATA.words.forEach(w => { byId[w.id] = w; });
-      q = list.map(id => byId[id]).filter(Boolean);
-    } else {
-      q = freshWords().slice(0, newRemain());
-    }
-  }
+  else if (kind === 'new') q = freshWords().slice(0, roundSize());
   else if (kind === 'review') q = dueWords();
-  else if (kind === 'quick') q = (dueWords().length ? dueWords() : freshWords().slice(0, newRemain()));
+  else if (kind === 'quick') q = (dueWords().length ? dueWords() : freshWords().slice(0, roundSize()));
   else if (kind === 'test') q = shuffle(deckWords()).slice(0, Math.min(10, deckWords().length));
   else if (kind === 'wrong') q = deckWords().filter(w => { const p = DB.progress[w.id]; return p && p.wrong > 0; });
   else if (kind === 'pure') {
-    /* 纯背不受「每日新词上限」约束。
-       上限防的是复习雪崩，但纯背是用户主动选的「先整体过一遍」——翻面就算过，
-       不测验、不判对错。以前这里跟着额度走，额度一满就只给到期复习，
-       用户感知就是「为什么不能背新词了，是不是搞错了」。
-       单轮仍限 20 个，不至于一口气冲掉半个词本。 */
-    q = freshWords().slice(0, 20);
+    // 纯背也是「背新词」，跟经典模式一样按「每轮给多少」取。
+    // 不再看每日额度：背完一轮再点一次就是下一批。
+    q = freshWords().slice(0, roundSize());
     if (!q.length) {
       q = dueWords();
       if (!q.length) {
-        toast('「' + (curDeck() ? curDeck().name : '这个词本') + '」的新词都学完了 · 去「切换词本」看看别的');
+        toast('「' + (curDeck() ? curDeck().name : '这个词本') + '」的新词都背过了 · 去「切换词本」看看别的');
         return;
       }
     }
@@ -1037,10 +1066,9 @@ function startSession(kind, list, startAt) {
     const dn = curDeck() ? curDeck().name : '这个词本';
     if (kind === 'review') toast('现在没有到期的单词');
     else if (kind === 'hist') toast('这一天没有可练的单词');
-    else if (kind === 'resume') toast('这一轮已经走完了');
-    else if (kind === 'new') {
-      toast(freshWords().length ? '今天的新词额度用完了 · 设置里可以调高' : ('「' + dn + '」都学过了'));
-    } else toast('没有到期的复习，今天的新词也学完了');
+    else if (resumeIn) toast('这一轮已经走完了');
+    else if (kind === 'new' || kind === 'pure') toast('「' + dn + '」的新词都背过了 · 换一个词本试试');
+    else toast('没有到期的复习，新词也背完了');
     return;
   }
   Object.assign(Ses, {
@@ -1051,18 +1079,6 @@ function startSession(kind, list, startAt) {
   });
   $('#study-wrap').style.display = 'flex';
   nextCard();
-}
-
-/* 「今天还想背」—— 越过每日新词上限，再给 20 个。
-   额度是为了防复习雪崩，但那是「默认节奏」，不是锁。
-   真想多背的时候必须有一键，而不是让人去设置里 +5 +5 地加。 */
-function startExtraNew() {
-  const q = freshWords().slice(0, 20);
-  if (!q.length) {
-    toast('「' + (curDeck() ? curDeck().name : '这个词本') + '」的新词都学完了 · 换一个词本');
-    return;
-  }
-  startSession('new', q.map(w => w.id));
 }
 
 function endSession() {
@@ -1746,6 +1762,20 @@ function markPure() {
   const before = progOf(w.id);
   const isNew = !before || before.state === ST.New;
   grade(w.id, R.Good);
+  /* 兜底：FSRS 遇到不干净的卡片（due 是坏日期、state 是怪值）会静默不推进，
+     结果是进度写了、state 还停在 New。下次 freshWords() 又把这张塞回来 ——
+     用户看到的就是「这个明明背过了，怎么又来了」。
+     纯背本来就不在意排期精不精细，只要求「今天过了一遍」这个事实被记住。 */
+  const after = DB.progress[w.id];
+  if (after && after.state === ST.New) {
+    after.state = ST.Review;
+    after.due = Date.now() + 86400000;
+    after.stability = Math.max(0.4, after.stability || 0.4);
+    after.scheduled_days = 1;
+    after.reps = (after.reps || 0) + 1;
+    after.last_review = Date.now();
+    if (!after.ko) after.ko = w.korean;
+  }
   bumpLog(isNew ? 'new' : 'review', w.id);
   Ses.stats.right++;
   Ses.stats.newN = (Ses.stats.newN || 0) + (isNew ? 1 : 0);
@@ -2147,22 +2177,25 @@ function viewDecks() {
   const ls = libStats();
   return `
   <div class="sec-title" style="margin-top:16px">可用词本</div>
-  <div class="lib-hint">合计 <b>${ls.all}</b> 词 / <b>${ls.ex}</b> 条带音频例句，条长表示该词本占全库的比例</div>
+  <div class="lib-hint">合计 <b>${ls.all}</b> 词 / <b>${ls.ex}</b> 条带音频例句 · 点一本就切过去</div>
   <div class="card">
     ${allDecks().map(d => {
-      const n = (d.words || []).length;
+      const n = deckSize(d);
       const on = d.id === DB.settings.deck;
-      const pct = Math.max(2, Math.round(n / Math.max(1, ls.all) * 100));
+      // 用百分比代替那条「2% 长的进度条」—— 短词本的填充只剩一个小疙瘩，
+      // 看着像排版坏了。数字说清楚就行。
+      const pct = Math.round(n / Math.max(1, ls.all) * 100);
+      const sub = esc(d.type) + ' · ' + n + ' 词' + (pct < 100 ? ' · 占全库 ' + pct + '%' : '');
       return `<div class="row click deck-row" data-deck="${d.id}">
         <div class="r-main">
           <div class="r-title">${esc(d.name)}</div>
-          <div class="r-sub">${esc(d.type)} · ${n} 词</div>
-          <div class="dbar"><i style="width:${pct}%"></i></div>
+          <div class="r-sub">${sub}</div>
         </div>
         ${on ? '<span class="pill acc">使用中</span>' : ICON.chev}
       </div>`;
     }).join('')}
   </div>
+  <div class="lib-hint" style="margin-top:10px">同形词按一个词算 —— <span class="kr">그</span> 既是「那个」也是「他」，背过一次就不再当新词出。</div>
   <div class="sec-title">自定义导入</div>
   <div class="card">
     <div class="row click" data-act="import">
@@ -3256,9 +3289,9 @@ function viewStats() {
   <div class="card" style="padding:18px">
     <div style="display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-bottom:8px">
       <span>${esc(curDeck() ? curDeck().name : '')}</span>
-      <span>${learnedCount()} / ${curDeck() ? (curDeck().words || []).length : 0}</span>
+      <span>${learnedCount()} / ${deckSize(curDeck())}</span>
     </div>
-    <div class="bar" style="height:6px"><i style="width:${curDeck() && (curDeck().words || []).length ? Math.round(learnedCount() / curDeck().words.length * 100) : 0}%"></i></div>
+    <div class="bar" style="height:6px"><i style="width:${deckSize(curDeck()) ? Math.round(learnedCount() / deckSize(curDeck()) * 100) : 0}%"></i></div>
   </div>
 
   <div class="sec-title">学习记录</div>
@@ -3281,7 +3314,7 @@ function viewSettings() {
   <div class="sec-title">学习</div>
   <div class="card">
     <div class="row click" data-go="deck"><div class="r-main"><div class="r-title">当前词本</div></div><div class="r-val">${esc(curDeck() ? curDeck().name : '')}</div>${ICON.chev}</div>
-    <div class="row"><div class="r-main"><div class="r-title">每日新词上限</div><div class="r-sub">控制每天新学数量，防止复习雪崩。纯背模式不受此限制</div></div>
+    <div class="row"><div class="r-main"><div class="r-title">每轮新词数</div><div class="r-sub">一次给多少个新词。背完一轮再点「开始背词」就是下一批，不用改这里</div></div>
       <div style="display:flex;align-items:center;gap:12px">
         <button class="tb-btn" data-np="-5" style="width:28px;height:28px;background:var(--line-2)">−</button>
         <span style="font-variant-numeric:tabular-nums;min-width:24px;text-align:center">${s.newPerDay}</span>
@@ -3545,25 +3578,19 @@ function bindView() {
     b.onclick = () => {
       const a = b.dataset.act;
       if (a === 'start') {
-        // 「开始背词」= 学新词。复习单独走「等待复习」那个格子（也支持长按顺延）。
-        // 以前这里是「有到期就先复习」，用户点了满屏旧词，直接判定成复习模式。
+        // 「开始背词」= 背新词。复习单独走「等待复习」那个格子（也支持长按顺延）。
+        // 只要词本还有没背过的，就一直给新词；背完一轮再点就是下一批。
         const m = DB.settings.mode;
         if (m === 'pure') startSession('pure');
-        else if (newRemain() > 0) startSession('new');
+        else if (freshWords().length) startSession('new');
         else if (dueWords().length) startSession('review');
-        else toast('今天的新词学完了 · 也没有到期的复习');
+        else toast('这个词本的新词都背过了 · 换一个词本试试');
       }
-      if (a === 'morenew') startExtraNew();
       if (a === 'review') {
         if (b.dataset.lp === '1') { b.dataset.lp = ''; return; }
         startSession('review');
       }
-      if (a === 'new') {
-        // 点「今日新学」这个格子：额度还没用完就按额度给，用完了就直接多给 20 个 ——
-        // 不能点进去只弹一句「额度用完了」，那等于这条路是死的。
-        if (newRemain() > 0) startSession('new');
-        else startExtraNew();
-      }
+      if (a === 'new') startSession('new');
       if (a === 'resume') {
         const rp = resumePoint();
         if (!rp) { toast('没有可以接着来的进度'); render(); return; }

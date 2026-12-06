@@ -220,9 +220,6 @@ input { font-family: inherit; font-size: inherit; }
 }
 .deck-done .lib-go { margin-left: auto; color: var(--accent); cursor: pointer; font-weight: 550; white-space: nowrap; }
 
-.deck-row .dbar { height: 3px; border-radius: 2px; background: var(--line); margin-top: 8px; overflow: hidden; }
-.deck-row .dbar i { display: block; height: 100%; background: var(--accent); opacity: .55; border-radius: 2px; }
-.deck-row:has(.pill.acc) .dbar i { opacity: 1; }
 
 .stat2 { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 12px; margin-top: 18px; }
 .stat2 .s {
@@ -251,8 +248,6 @@ input { font-family: inherit; font-size: inherit; }
   border-color: var(--accent); color: var(--accent);
   background: var(--accent-soft);
 }
-/* 「今天还想背 · 再给 20 个」——额度用完后的出口，别做成和主按钮一样重 */
-.morenew { margin-top: 10px; height: 44px; font-size: 13.5px; }
 .quick { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 9px; margin-top: 12px; }
 .quick .btn { padding: 0 6px; font-size: 13.5px; letter-spacing: 0; }
 

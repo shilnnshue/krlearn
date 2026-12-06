@@ -203,7 +203,7 @@ const dayKey = (back) => {
   const tileTxt = newTile ? newTile.textContent.replace(/\s+/g, ' ').trim() : '';
   ok('显示今日新学的累计数', /^5\s*今日新学/.test(tileTxt), tileTxt);
   ok('不再是 0', !/^0\s/.test(tileTxt), tileTxt);
-  ok('带上每日上限', /\/\s*5/.test(tileTxt), tileTxt);
+  ok('不再显示「/ 上限」这个分母', !/\//.test(tileTxt), tileTxt);
 
   console.log('\n== 词条页摊开这个词的记忆轨迹 ==');
   const rowOf = t => qa('#view .row').find(r => {
