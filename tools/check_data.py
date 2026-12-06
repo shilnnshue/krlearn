@@ -253,6 +253,14 @@ def main():
                     fail("语法 %s 第 %d 条例句不完整" % (tag, j + 1))
                 elif not kk.endswith((".", "?", "!")):
                     fail("语法 %s 第 %d 条韩语例句没加标点：%s" % (tag, j + 1, kk))
+                # hi = 例句里这条语法落在哪一段（前端上色用）。必须真是原句的子串，
+                # 否则前端会静默不标 —— 那种「有时候没颜色」最难查。
+                hi = e.get("hi")
+                if hi is not None:
+                    if not str(hi).strip():
+                        fail("语法 %s 第 %d 条 hi 是空的" % (tag, j + 1))
+                    elif str(hi) not in kk:
+                        fail("语法 %s 第 %d 条 hi 不在原句里：%s ／ 原句 %s" % (tag, j + 1, hi, kk))
 
         # 语法例句音频：audio/grammar/ex/gNNN_n.mp3
         try:

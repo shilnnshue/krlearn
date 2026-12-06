@@ -617,7 +617,11 @@ window.__krLex = () => ({
   has: word => lexLookup(word),
 });
 // 例句语法高亮的只读钩子：验收脚本用它确认「这条语法在这句里标到了哪几个字」
-window.__krHl = (form, sent) => {
+window.__krHl = (form, sent, hi) => {
+  if (hi) {
+    const at = sent.lastIndexOf(hi);
+    if (at >= 0) return hi;
+  }
   const s = gMarkCharSpan(sent, form);
   return s ? sent.slice(s[0], s[1]) : null;
 };
@@ -2302,10 +2306,17 @@ function gMarkCharSpan(sent, form) {
   return null;
 }
 
-function exSentenceHtml(sent, markForm) {
+function exSentenceHtml(sent, markForm, hi) {
   if (!LEX.map) return esc(sent);
   const parts = splitKo(sent);
-  const span = markForm ? gMarkCharSpan(sent, markForm) : null;
+  // 数据里带了 hi（例句里这条语法落在哪一段）就直接用 —— 像 -지 못했어요、
+  // -게 했어요、-아/어졌어요 这种不规则活用，规则推不出来，只能靠标注。
+  let span = null;
+  if (hi) {
+    const at = sent.lastIndexOf(hi);
+    if (at >= 0) span = [at, at + hi.length];
+  }
+  if (!span && markForm) span = gMarkCharSpan(sent, markForm);
   const kwHtml = (p, text, on) =>
     `<b class="kw${on ? ' g-hl' : ''}" data-kw="${esc(p.lemma)}" data-kwform="${esc(text)}">${esc(text)}</b>`;
   if (!span) {
@@ -2507,7 +2518,7 @@ function viewGrammarDetail(id) {
     <div class="ex-item" data-play="${esc(URLS.gex(g.id, i + 1))}">
       <div class="ex-top">
         <div style="flex:1">
-          <div class="ex-ko kr">${exSentenceHtml(e.kr, g.form)}</div>
+          <div class="ex-ko kr">${exSentenceHtml(e.kr, g.form, e.hi)}</div>
           <div class="ex-zh">${esc(e.zh)}</div>
         </div>
         ${spk(URLS.gex(g.id, i + 1), 28, null, e.kr)}
@@ -2766,7 +2777,7 @@ function gBackHtml(g) {
         ${g.ex.map((e, i) => `
         <div class="grev-ex" data-play="${esc(URLS.gex(g.id, i + 1))}">
           <div style="flex:1">
-            <div class="grev-ko kr">${exSentenceHtml(e.kr, g.form)}</div>
+            <div class="grev-ko kr">${exSentenceHtml(e.kr, g.form, e.hi)}</div>
             <div class="grev-zh">${esc(e.zh)}</div>
           </div>
           ${spk(URLS.gex(g.id, i + 1), 26, null, e.kr)}

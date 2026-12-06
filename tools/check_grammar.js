@@ -296,6 +296,27 @@ const BASE = 'http://127.0.0.1:8765/index.html';
   else if (hl2.join('') === hlTexts.join('')) { hlBad++; console.log('    ✗ 高亮没跟着语法走'); }
   console.log('  → 例句语法高亮断言：', hlBad ? ('FAIL（' + hlBad + ' 项）') : 'PASS');
 
+  // 全量覆盖：每条语法的每条例句都得标得出「这条语法在哪」
+  // 数据里有 hi 就直接用；没有就靠 form 反推。两者都没有 = 这条语法永远没颜色。
+  const cov = win.__krHl ? (() => {
+    const all = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'grammar.json'), 'utf8'));
+    let total = 0, hit = 0;
+    const miss = [];
+    all.forEach(g => (g.ex || []).forEach(e => {
+      total++;
+      if (win.__krHl(g.form, e.kr, e.hi)) hit++;
+      else miss.push(g.id + ' ' + g.form + ' | ' + e.kr);
+    }));
+    return { total, hit, miss };
+  })() : { total: 0, hit: 0, miss: [] };
+  console.log('  全量覆盖率：' + cov.hit + ' / ' + cov.total + ' 句'
+    + (cov.total ? '（' + Math.round(cov.hit / cov.total * 100) + '%）' : ''));
+  if (cov.total && cov.hit < cov.total) {
+    hlBad++;
+    console.log('    ✗ 有 ' + (cov.total - cov.hit) + ' 句标不到：');
+    cov.miss.slice(0, 8).forEach(x => console.log('      ' + x));
+  }
+
   console.log('\nJS 错误：', errs.length ? errs.slice(0, 3) : '无');
   const ok = !errs.length && !bad && !kwBad && !doneBad && !linkBad && !hlBad;
   console.log('RESULT:', ok ? 'PASS' : 'FAIL');
