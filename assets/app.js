@@ -70,6 +70,136 @@ function save() {
   } catch (e) { toast('存储空间不足'); }
 }
 
+/* ---------- 存档备份与迁移 ----------
+   进度只存在这一个浏览器的 localStorage 里，所以它比想象中脆：
+   换手机、换浏览器、换个网址打开（本地 127.0.0.1 / github.io / file://）都是另一份空存档。
+   两条退路：每次启动留一份上一版副本；导出的 JSON 能合并回来。 */
+const BKEY = SKEY + '.bak';
+
+function backupArchive() {
+  try {
+    const cur = localStorage.getItem(SKEY);
+    if (!cur) return;                               // 主存档已经没了，别拿空值覆盖旧副本
+    if (localStorage.getItem(BKEY) === cur) return; // 内容没变就不重复写
+    localStorage.setItem(BKEY, cur);
+  } catch (e) {}
+}
+
+/* 合并两份进度表：同一条留「学得更靠后」的那份，其余原样并进来。
+   整份覆盖会把本机刚学的抹掉，而备份常常是几天前从另一台设备导出的。 */
+function mergeProg(a, b) {
+  const out = Object.assign({}, a || {});
+  Object.keys(b || {}).forEach(k => {
+    const x = out[k], y = b[k];
+    if (!y) return;
+    if (!x) { out[k] = y; return; }
+    const lx = x.last_review || 0, ly = y.last_review || 0;
+    if (ly > lx || (ly === lx && (y.reps || 0) > (x.reps || 0))) out[k] = y;
+  });
+  return out;
+}
+
+/* 把一份备份并进本机。返回补回来的词数。 */
+function applyRestore(obj) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('不是有效的备份文件');
+  if (!obj.progress && !obj.gprog && !obj.grammarDone) throw new Error('这份文件里没有学习进度');
+  const before = learnedCount();
+  // 备份里的 word id 可能来自旧词库，先按韩文原词对齐到当前词条
+  const byKo = {};
+  DATA.words.forEach(w => { if (!byKo[w.korean]) byKo[w.korean] = w.id; });
+  const rem = {};
+  Object.keys(obj.progress || {}).forEach(id => {
+    const p = obj.progress[id];
+    if (!p) return;
+    rem[(p.ko && byKo[p.ko]) || id] = p;
+  });
+  DB.progress = mergeProg(DB.progress, rem);
+  DB.gprog = mergeProg(DB.gprog, obj.gprog);
+  DB.grammarDone = Object.assign({}, obj.grammarDone || {}, DB.grammarDone || {});
+  DB.notes = Object.assign({}, obj.notes || {}, DB.notes || {});
+  DB.sentStar = Object.assign({}, obj.sentStar || {}, DB.sentStar || {});
+  const rl = obj.log || {};
+  Object.keys(rl).forEach(d => {
+    const cur = DB.log[d] || { new: 0, review: 0 };
+    DB.log[d] = {
+      new: Math.max(cur.new || 0, rl[d].new || 0),
+      review: Math.max(cur.review || 0, rl[d].review || 0)
+    };
+  });
+  save(); render();
+  return learnedCount() - before;
+}
+
+function closeSheet() { const s = $('#sheet'); if (s) s.remove(); }
+
+function openRestoreSheet() {
+  closeSheet();
+  const el = document.createElement('div');
+  el.id = 'sheet';
+  el.innerHTML = `
+  <div class="sh-mask" data-sh="close"></div>
+  <div class="sh-card">
+    <div class="sh-h"><b>恢复学习进度</b><button class="tb-btn" data-sh="close" aria-label="关闭">${ICON.close}</button></div>
+    <div class="sh-sub">把之前「导出学习进度」得到的 JSON 粘贴进来，或者选文件。<b>本机已有的进度不会被覆盖</b>，只补上缺的部分。</div>
+    <textarea id="sh-ta" class="sh-ta" spellcheck="false" placeholder="在这里粘贴备份内容"></textarea>
+    <div class="sh-row">
+      <button class="btn btn-ghost" data-sh="file">选择文件</button>
+      <button class="btn btn-primary" data-sh="apply">恢复</button>
+    </div>
+    <input type="file" id="sh-file" accept=".json,application/json" style="display:none">
+    <div class="sh-tip">进度只存在这台设备的这个浏览器里。换手机、换浏览器，或者换成另一个网址打开（本地地址和 github.io 算两个地方），都会从零开始 —— 只能靠这里搬过去。</div>
+  </div>`;
+  document.body.appendChild(el);
+  const ta = $('#sh-ta');
+  el.addEventListener('click', e => {
+    const t = e.target && e.target.closest ? e.target.closest('[data-sh]') : null;
+    if (!t) return;
+    const k = t.dataset.sh;
+    if (k === 'close') { closeSheet(); return; }
+    if (k === 'file') { const fi = $('#sh-file'); if (fi) fi.click(); return; }
+    if (k === 'apply') {
+      const txt = (ta.value || '').trim();
+      if (!txt) { toast('先粘贴备份内容'); return; }
+      let obj;
+      try { obj = JSON.parse(txt); } catch (err) { toast('这段内容不是有效的 JSON'); return; }
+      try {
+        const add = applyRestore(obj);
+        closeSheet();
+        toast(add > 0 ? ('已补回 ' + add + ' 个词的进度') : '已合并，本机没有缺的进度');
+      } catch (err) { toast(err.message || '恢复失败'); }
+    }
+  });
+  const fi = $('#sh-file');
+  if (fi) fi.onchange = () => {
+    const f = fi.files && fi.files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = () => { ta.value = String(r.result || ''); toast('已读入，点「恢复」生效'); };
+    r.onerror = () => toast('读取失败');
+    r.readAsText(f);
+  };
+  setTimeout(() => { try { ta.focus(); } catch (e) {} }, 120);
+}
+
+/* 设置页那两行的文案：让「记忆到底存到哪了」看得见 */
+function persistLine() {
+  const t = DB.meta && DB.meta.updatedAt;
+  const g = grammarAll().filter(x => gSeen(x)).length;
+  let when = '—';
+  if (t) {
+    const d = new Date(t);
+    when = (d.getMonth() + 1) + '/' + d.getDate() + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+  return '已学 ' + learnedCount() + ' 词 · 语法 ' + g + ' 条 · 最后保存 ' + when;
+}
+function persistSize() {
+  try {
+    const raw = localStorage.getItem(SKEY);
+    if (!raw) return '空';
+    const n = new Blob([raw]).size;
+    return n > 1024 ? (n / 1024).toFixed(1) + ' KB' : n + ' B';
+  } catch (e) { return ''; }
+}
+
 /* 进度迁移
    词库从 774 扩到 5926 时 word id 整体重排过。progress 是按 id 存的，
    不搬就会把「背过 5 遍的词」记到另一个词头上。策略：
@@ -632,12 +762,24 @@ function startSession(kind) {
   else if (kind === 'wrong') q = deckWords().filter(w => { const p = DB.progress[w.id]; return p && p.wrong > 0; });
   else if (kind === 'pure') {
     const f = freshWords();
-    q = f.length ? f.slice(0, Math.max(newRemain(), Math.min(20, f.length)))
-                 : (dueWords().length ? dueWords() : shuffle(deckWords()));
+    if (f.length) q = f.slice(0, Math.max(newRemain(), Math.min(20, f.length)));
+    else {
+      // 以前这里 fresh 和 due 都空了就 shuffle(整个词本) —— 学完再点纯背，
+      // 会原样重播一遍刚学过的词，看着就像「进度根本没记住」。现在只给到期的。
+      q = dueWords();
+      if (!q.length) {
+        toast('「' + (curDeck() ? curDeck().name : '这个词本') + '」都学过了 · 现在没有到期的');
+        return;
+      }
+    }
   }
 
   if (!q.length) {
-    toast(kind === 'review' ? '当前没有到期单词' : '没有可学习的单词');
+    const dn = curDeck() ? curDeck().name : '这个词本';
+    if (kind === 'review') toast('现在没有到期的单词');
+    else if (kind === 'new') {
+      toast(freshWords().length ? '今天的新词额度用完了 · 设置里可以调高' : ('「' + dn + '」都学过了'));
+    } else toast('没有到期的复习，今天的新词也学完了');
     return;
   }
   Object.assign(Ses, {
@@ -2076,16 +2218,47 @@ function gDistract(g, n) {
   return out;
 }
 
+/* 判断某个干扰项会不会「其实也说得通」：把语法形态剥成核心词尾（-(으)면서 → 면서），
+   只要例句里出现了这个尾巴，就说明这句本身也可能在用它，不能拿来当错误选项。 */
+function gCore(form) {
+  let t = String(form).split(' ').pop();
+  t = t.replace(/\(으\)/g, '').replace(/[()]/g, '').replace(/^[-–]+/, '');
+  const parts = t.split('/').filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : t;
+}
+
+function gDistractClean(g, n, sent) {
+  const ok = x => x.id !== g.id && gCore(x.form) && sent.indexOf(gCore(x.form)) < 0;
+  const pool = grammarAll().filter(ok);
+  const out = shuffle(pool.filter(x => x.level === g.level)).slice(0, n);
+  if (out.length < n) {
+    const rest = shuffle(pool.filter(x => !out.some(o => o.id === x.id)));
+    out.push(...rest.slice(0, n - out.length));
+  }
+  return out;
+}
+
 function gBuildQuiz(g) {
+  const want = pick(['f2m', 'm2f', 'f2a', 'x2f']);
+  // 看例句选语法：干扰项要先过「这句里没出现它的词尾」这一关，
+  // 凑不齐 3 个干净的（短词尾几乎每句都有）就退回「看语法选意思」，不出残题。
+  if (want === 'x2f') {
+    const exs = g.ex || [];
+    const ex = exs.length ? exs[Math.floor(Math.random() * exs.length)] : null;
+    const others = ex ? gDistractClean(g, 3, ex.kr) : [];
+    if (ex && others.length >= 3) {
+      return { type: 'x2f', g, ex, opts: shuffle([g].concat(others)), answerId: g.id };
+    }
+  }
   const others = gDistract(g, 3);
   if (others.length < 3) return null;
-  const type = pick(['f2m', 'm2f', 'f2a']);
+  const type = want === 'x2f' ? 'f2m' : want;
   return { type, g, opts: shuffle([g].concat(others)), answerId: g.id };
 }
 
 function gOptText(q, o) {
   if (q.type === 'f2m') return o.meaning;
-  if (q.type === 'm2f') return o.form;
+  if (q.type === 'm2f' || q.type === 'x2f') return o.form;
   return o.attach;
 }
 
@@ -2170,16 +2343,21 @@ function gQuizHtml() {
     stem = `<div class="q-tag">看意思，选语法</div>
       <div class="big" style="font-size:23px">${esc(g.meaning)}</div>
       <div class="g-quiz-cat">${esc(g.cat)}</div>`;
+  } else if (q.type === 'x2f') {
+    stem = `<div class="q-tag">看例句，选语法</div>
+      <div class="big kr" style="font-size:19px;line-height:1.75">${exSentenceHtml(q.ex.kr)}</div>
+      <div class="g-quiz-cat">这句话用的是哪条语法？</div>`;
   } else {
     stem = `<div class="q-tag">看语法，选接续</div>
       <div class="big kr g-form-lg">${esc(g.form)}</div>`;
   }
   const opts = q.opts.map((o, i) => {
     const txt = gOptText(q, o);
-    const kr = q.type === 'm2f' ? ' kr' : '';
+    const kr = (q.type === 'm2f' || q.type === 'x2f') ? ' kr' : '';
+    const fs = q.type === 'm2f' ? 18 : (q.type === 'x2f' ? 15.5 : 14.5);
     return `<button class="opt" data-gopt="${esc(o.id)}">
       <span class="idx">${'ABCD'[i]}</span>
-      <span class="txt${kr}"${q.type === 'm2f' ? ' style="font-size:18px"' : ' style="font-size:14.5px"'}>${esc(txt)}</span>
+      <span class="txt${kr}" style="font-size:${fs}px">${esc(txt)}</span>
     </button>`;
   }).join('');
   return `
@@ -2218,6 +2396,7 @@ function gPick(btn) {
         <div class="fb-line">${correct ? '✓ 正确' : '✕ 答错了'}</div>
         <div class="fb-detail kr">${esc(g.form)}　·　${esc(g.meaning)}</div>
         <div class="fb-detail">接续：${esc(g.attach)}</div>
+        ${q.type === 'x2f' && q.ex ? `<div class="fb-detail">例句：${esc(q.ex.zh)}</div>` : ''}
         ${correct ? `<div class="fb-detail">下次复习：${esc(gNextText(g.id))}</div>` : ''}
       </div>
       <button class="btn btn-primary btn-block" style="margin-top:12px" data-g="next">${nextTxt}</button>`;
@@ -2478,7 +2657,9 @@ function viewSettings() {
     <div class="row click" data-go="note"><div class="r-main"><div class="r-title">我的笔记</div></div><div class="r-val">${Object.keys(DB.notes).length}</div>${ICON.chev}</div>
     <div class="row click" data-go="sent"><div class="r-main"><div class="r-title">收藏句子</div></div><div class="r-val">${Object.keys(DB.sentStar).length}</div>${ICON.chev}</div>
     <div class="row"><div class="r-main"><div class="r-title">桌面快捷键</div><div class="r-sub">1–4 选项 · 空格/回车 翻面与继续</div></div><div class="r-val">可用</div></div>
-    <div class="row click" data-act="export"><div class="r-main"><div class="r-title">导出学习进度</div><div class="r-sub">JSON，可用于备份</div></div>${ICON.chev}</div>
+    <div class="row"><div class="r-main"><div class="r-title">本机进度</div><div class="r-sub">${persistLine()}</div></div><div class="r-val">${persistSize()}</div></div>
+    <div class="row click" data-act="export"><div class="r-main"><div class="r-title">导出学习进度</div><div class="r-sub">下载 JSON，同时复制到剪贴板</div></div>${ICON.chev}</div>
+    <div class="row click" data-act="restore"><div class="r-main"><div class="r-title">恢复学习进度</div><div class="r-sub">粘贴备份或选文件，本机已有的不覆盖</div></div>${ICON.chev}</div>
     <div class="row click" data-act="reset"><div class="r-main"><div class="r-title" style="color:var(--warn)">清空全部进度</div><div class="r-sub">不可恢复</div></div>${ICON.chev}</div>
   </div>
 
@@ -2715,6 +2896,7 @@ function bindView() {
       }
       if (a === 'import') { const f = $('#file-import'); if (f) f.click(); }
       if (a === 'export') doExport();
+      if (a === 'restore') openRestoreSheet();
       if (a === 'reset') {
         if (confirm('确定清空所有学习进度、笔记与统计？此操作不可恢复。')) {
           localStorage.removeItem(SKEY); DB = JSON.parse(JSON.stringify(DEFAULTS));
@@ -2813,11 +2995,22 @@ function bindView() {
 }
 
 function doExport() {
-  const blob = new Blob([JSON.stringify(DB, null, 2)], { type: 'application/json' });
+  const txt = JSON.stringify(DB, null, 2);
+  const blob = new Blob([txt], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = 'krlearn-progress-' + todayStr() + '.json';
   a.click();
+  // 手机上把下载的文件再找出来很别扭，顺手复制一份到剪贴板，粘进备忘录就是备份
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(
+        () => toast('已导出，并复制到剪贴板'),
+        () => toast('已导出')
+      );
+      return;
+    }
+  } catch (e) {}
   toast('已导出');
 }
 
@@ -3094,6 +3287,7 @@ function rescueArchive() {
 
 async function boot() {
   rescueArchive();
+  backupArchive();          // 先把上一版存档留一份，再读
   load(); applyTheme();
   try {
     const [L, W, D, C, LM, G, GX] = await Promise.all([

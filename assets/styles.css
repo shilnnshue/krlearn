@@ -701,17 +701,17 @@ input { font-family: inherit; font-size: inherit; }
    .ex-ko   词条 / 语法详情页的例句
    .grev-ko 语法背诵讲解卡里的例句
    .sent-box .ko 背单词翻面后的例句 */
-.ex-ko .kw, .grev-ko .kw, .sent-box .ko .kw {
+.ex-ko .kw, .grev-ko .kw, .sent-box .ko .kw, .q-stem .big .kw {
   font-weight: inherit; color: inherit; cursor: pointer;
   border-bottom: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent);
   padding-bottom: .5px;
   -webkit-tap-highlight-color: transparent;
   transition: color .12s, border-color .12s;
 }
-.ex-ko .kw:hover, .grev-ko .kw:hover, .sent-box .ko .kw:hover { color: var(--accent); border-bottom-color: var(--accent); }
-.ex-ko .kw:active, .grev-ko .kw:active, .sent-box .ko .kw:active { background: var(--accent-soft); }
+.ex-ko .kw:hover, .grev-ko .kw:hover, .sent-box .ko .kw:hover, .q-stem .big .kw:hover { color: var(--accent); border-bottom-color: var(--accent); }
+.ex-ko .kw:active, .grev-ko .kw:active, .sent-box .ko .kw:active, .q-stem .big .kw:active { background: var(--accent-soft); }
 /* 正在查看的那个词：底色实心，一眼能对上浮层说的是哪个词 */
-.ex-ko .kw.on, .grev-ko .kw.on, .sent-box .ko .kw.on {
+.ex-ko .kw.on, .grev-ko .kw.on, .sent-box .ko .kw.on, .q-stem .big .kw.on {
   color: var(--accent-ink); background: var(--accent);
   border-bottom-color: transparent; border-radius: 3px;
   padding: 0 2px; margin: 0 -2px;
@@ -1059,4 +1059,38 @@ input { font-family: inherit; font-size: inherit; }
 @media (orientation: landscape) and (max-height: 520px) {
   :root { --tab-h: 0px; --shell-pb: 60px; }
   #tabbar { display: none; }
+}
+
+/* ============ 恢复进度弹层 ============ */
+#sheet { position: fixed; inset: 0; z-index: 150; display: flex; align-items: flex-end; justify-content: center; }
+#sheet .sh-mask { position: absolute; inset: 0; background: rgba(0, 0, 0, .42); }
+#sheet .sh-card {
+  position: relative; width: 100%; max-width: 520px; background: var(--surface);
+  border-radius: 18px 18px 0 0; padding: 18px 18px calc(18px + var(--safe-b));
+  box-shadow: 0 -8px 40px rgba(0, 0, 0, .18);
+  animation: shUp .22s ease-out;
+}
+@keyframes shUp { from { transform: translateY(24px); opacity: .4; } to { transform: none; opacity: 1; } }
+@media (min-width: 560px) {
+  #sheet { align-items: center; }
+  #sheet .sh-card { border-radius: 18px; }
+}
+#sheet .sh-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+#sheet .sh-h b { font-size: 16px; }
+#sheet .sh-sub { font-size: 12.5px; line-height: 1.7; color: var(--text-2); margin-bottom: 12px; }
+#sheet .sh-sub b { color: var(--text); }
+#sheet .sh-ta {
+  width: 100%; height: 132px; resize: none; box-sizing: border-box;
+  border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+  font-family: var(--mono); font-size: 12.5px; line-height: 1.6;
+  background: var(--bg); color: var(--text); outline: none;
+  -webkit-appearance: none;
+}
+#sheet .sh-ta:focus { border-color: var(--accent); }
+#sheet .sh-row { display: flex; gap: 10px; margin-top: 12px; }
+#sheet .sh-row .btn { flex: 1; }
+#sheet .sh-tip { font-size: 11.5px; line-height: 1.75; color: var(--muted); margin-top: 12px; }
+@media (max-width: 560px) {
+  /* iOS 上输入框小于 16px 一聚焦就整页放大，这里顶到 16 */
+  #sheet .sh-ta { font-size: 16px; }
 }

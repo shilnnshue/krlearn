@@ -190,16 +190,48 @@ const BASE = 'http://127.0.0.1:8765/index.html';
   await nav('grammar');
   q('[data-gstart]').click();
   await wait(400);
-  let answered = 0;
+  let answered = 0, x2fSeen = 0, x2fBad = 0, x2fKw = 0, x2fKwBad = 0;
   for (let k = 0; k < 26; k++) {
     if (q('#study-wrap .g-wrong')) break;             // 已经到结算页
     if (q('[data-g="flip"]')) { q('[data-g="flip"]').click(); await wait(140); }
     if (q('[data-g="known"]')) { q('[data-g="known"]').click(); await wait(140); }
     const o = qa('#study-wrap .opt');
     if (!o.length) break;
+    // 「看例句，选语法」：句子得有韩文，错误选项不能是这句本身就在用的语法。
+    // 正确选项当然就是这句在用的那条，所以先点完拿到 .right，再把它排除掉。
+    const tagTxt = (q('#study-wrap .q-tag') || {}).textContent || '';
+    const isX2f = /看例句/.test(tagTxt);
+    const sent = isX2f ? ((q('#study-wrap .q-stem .big') || {}).textContent || '') : '';
+    // 题干里看不懂的词得能点开查，而且点了不能顺手把选项选上
+    if (isX2f) {
+      const kw = q('#study-wrap .q-stem .big .kw');
+      if (kw) {
+        x2fKw++;
+        kw.click();
+        await wait(200);
+        if (!(q('#kwpop') && q('#kwpop').hidden === false)) x2fKwBad++;
+        if (qa('#study-wrap .opt.right').length) x2fKwBad++;
+        if (q('#kwpop .kwp-x')) q('#kwpop .kwp-x').click();
+        await wait(140);
+      }
+    }
     o[0].click();
     answered++;
     await wait(160);
+    if (isX2f) {
+      x2fSeen++;
+      if (!/[가-힣]/.test(sent)) x2fBad++;
+      const right = o.find(b => b.classList.contains('right'));
+      o.forEach(b => {
+        if (b === right) return;
+        const form = b.textContent.replace(/^[ABCD]/, '').trim();
+        let core = form.split(' ').pop()
+          .replace(/\(으\)/g, '').replace(/[()]/g, '').replace(/^[-–]+/, '');
+        const parts = core.split('/').filter(Boolean);
+        core = parts.length ? parts[parts.length - 1] : core;
+        if (core && sent.indexOf(core) >= 0) x2fBad++;
+      });
+    }
     const nb = q('#fb-slot [data-g="next"]');
     if (!nb) break;
     nb.click();
@@ -207,6 +239,10 @@ const BASE = 'http://127.0.0.1:8765/index.html';
   }
   const roundTxt = (q('#study-wrap .study-body') || {}).textContent || '';
   ok('走完一整轮', answered >= 20 && /正确率/.test(roundTxt), answered + ' 题');
+  ok('出现过「看例句，选语法」', x2fSeen > 0, x2fSeen + ' 题');
+  ok('例句题没有「这句本身在用」的干扰项', x2fBad === 0, x2fBad ? x2fBad + ' 处' : '干净');
+  ok('例句题题干可点词查义', x2fKw > 0, x2fKw + ' 题有可点词');
+  ok('题干点词不误选选项', x2fKwBad === 0, x2fKwBad ? x2fKwBad + ' 处异常' : '干净');
   const badItems = qa('#study-wrap .g-wrong-item');
   const wrongCnt = Number((roundTxt.replace(/.*这一轮错了\s*(\d+)\s*条.*/s, '$1')) || 0);
   // 列表最多列 4 条（再多会把「再来一轮」顶出屏幕），统计数仍按全量

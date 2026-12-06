@@ -1,0 +1,156 @@
+// 学习记忆回归：进度落盘 → 关掉重开还在 → 备份能合并回来
+// 用法：node tools/check_persist.js（需要本地服务跑在 8765）
+const { JSDOM, VirtualConsole } = require('jsdom');
+const fs = require('fs');
+const path = require('path');
+const BASE = 'http://127.0.0.1:8765/index.html';
+const SKEY = 'krlearn.v1';
+
+const boot = async (seed) => {
+  const errs = [];
+  const vc = new VirtualConsole();
+  vc.on('jsdomError', e => errs.push('jsdomError: ' + (e.message || e)));
+  const dom = await JSDOM.fromURL(BASE, {
+    runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true, virtualConsole: vc,
+    beforeParse(win) {
+      try { win.localStorage.clear(); } catch (e) {}
+      if (seed) win.localStorage.setItem(SKEY, seed);
+      win.fetch = (u, o) => fetch(new URL(u, BASE).href, o);
+      win.HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
+      win.HTMLMediaElement.prototype.pause = function () {};
+      win.HTMLMediaElement.prototype.load = function () {};
+      win.matchMedia = () => ({
+        matches: false, media: '', addListener() {}, removeListener() {},
+        addEventListener() {}, removeEventListener() {}, onchange: null,
+      });
+      win.scrollTo = () => {};
+      win.HTMLElement.prototype.scrollTo = function () {};
+    },
+  });
+  const win = dom.window, doc = win.document;
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const q = s => doc.querySelector(s);
+  const t0 = Date.now();
+  while (Date.now() - t0 < 15000) {
+    if (/全库\s*\d+\s*词/.test((q('#view') || {}).textContent || '')) break;
+    await wait(120);
+  }
+  return { dom, win, doc, wait, q, errs };
+};
+
+(async () => {
+  let bad = 0;
+  const ok = (label, cond, extra) => {
+    console.log('  ' + (cond ? '✓' : '✗') + ' ' + label + (extra ? '　' + extra : ''));
+    if (!cond) bad++;
+  };
+
+  // ---------- 第一轮：学 3 个词，看有没有落盘 ----------
+  console.log('== 第一轮：学 3 个词 ==');
+  let s = await boot(null);
+  let { win, doc, wait, q } = s;
+  const nav = async h => {
+    win.location.hash = '#' + h;
+    win.dispatchEvent(new win.Event('hashchange'));
+    await wait(400);
+  };
+  await nav('home');
+  q('[data-act="quick"]').click();
+  await wait(400);
+  const learned = [];
+  for (let i = 0; i < 3; i++) {
+    const wd = q('#study-wrap .flashcard .word');
+    if (!wd) break;
+    learned.push(wd.textContent.trim());
+    const b = q('[data-act="known-fast"]');
+    if (!b) break;
+    b.click();
+    await wait(420);
+  }
+  const closeBtn = q('#study-wrap [data-ses="close"]');
+  if (closeBtn) closeBtn.click();
+  await wait(400);
+
+  let db = JSON.parse(win.localStorage.getItem(SKEY) || '{}');
+  const prog = db.progress || {};
+  ok('答过的词写进了 localStorage', Object.keys(prog).length === 3, 'progress ' + Object.keys(prog).length + ' 条：' + learned.join(' '));
+  ok('每条都存了韩文原词（换词库也能找回）', Object.values(prog).every(p => !!p.ko));
+  ok('状态已经离开「新词」', Object.values(prog).every(p => p.state !== 0), 'state ' + Object.values(prog).map(p => p.state).join(','));
+  ok('今天的学习量记了 3', ((db.log || {})[Object.keys(db.log || {})[0]] || {}).new === 3);
+  // 首次打开时没有旧存档可留，这时候不该凭空写一份空副本
+  ok('没有旧存档时不写空副本', !win.localStorage.getItem(SKEY + '.bak'));
+
+  // ---------- 第二轮：同一个存档重开，首页要认得 ----------
+  console.log('\n== 第二轮：重开（同一份存档） ==');
+  s = await boot(win.localStorage.getItem(SKEY));
+  win = s.win; doc = s.doc; wait = s.wait; q = s.q;
+  await wait(600);
+  const homeTxt = (q('.deck-prog') || {}).textContent.replace(/\s+/g, ' ').trim();
+  ok('首页「已学」不是 0', /^3\s*\//.test(homeTxt), homeTxt);
+  // 启动时先把上一版存档复制一份，主存档哪天被清掉还能从 .bak 捞回来
+  const bak = win.localStorage.getItem(SKEY + '.bak');
+  ok('启动时留了上一版副本', !!bak, bak ? '副本里有 ' + Object.keys(JSON.parse(bak).progress || {}).length + ' 条进度' : '');
+  q('[data-act="start"]').click();
+  await wait(500);
+  const shown = (q('#study-wrap .flashcard .word') || {}).textContent.trim();
+  ok('新开一轮不再给学过的词', !!shown && learned.indexOf(shown) < 0, '给了 ' + shown);
+  const c2 = q('#study-wrap [data-ses="close"]');
+  if (c2) c2.click();
+  await wait(300);
+
+  // ---------- 第三轮：恢复备份 ----------
+  console.log('\n== 第三轮：恢复备份 ==');
+  const words = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'words.json'), 'utf8'));
+  const pick = words.find(w => learned.indexOf(w.korean) < 0);
+  ok('找到一条没学过的词做备份样本', !!pick, pick ? pick.korean : '');
+  const backup = {
+    progress: {},
+    grammarDone: { g001: 1700000000000 },
+    log: { [Object.keys(JSON.parse(win.localStorage.getItem(SKEY)).log)[0]]: { new: 9, review: 4 } },
+  };
+  backup.progress[pick.id] = {
+    ko: pick.korean, due: Date.now() + 86400000, stability: 12, difficulty: 5,
+    elapsed_days: 0, scheduled_days: 2, reps: 4, lapses: 0, state: 2,
+    last_review: Date.now() - 3600000, mastered: false, starred: false, wrong: 0,
+  };
+  // 再塞一条「更旧的同词进度」，合并时不该覆盖本机新的
+  const localFirst = Object.keys(JSON.parse(win.localStorage.getItem(SKEY)).progress)[0];
+  const localKo = JSON.parse(win.localStorage.getItem(SKEY)).progress[localFirst].ko;
+  backup.progress['legacy-zzz'] = {
+    ko: localKo, due: 1, stability: 1, difficulty: 9, elapsed_days: 0, scheduled_days: 1,
+    reps: 0, lapses: 0, state: 0, last_review: 1, mastered: false, starred: false, wrong: 0,
+  };
+
+  await nav('settings');
+  const restoreRow = q('[data-act="restore"]');
+  ok('设置页有「恢复学习进度」入口', !!restoreRow);
+  ok('设置页显示本机进度', /已学\s*3\s*词/.test((q('#view') || {}).textContent.replace(/\s+/g, ' ')));
+  restoreRow.click();
+  await wait(300);
+  const ta = q('#sh-ta');
+  ok('弹出恢复面板', !!ta);
+  ta.value = JSON.stringify(backup);
+  q('[data-sh="apply"]').click();
+  await wait(500);
+  ok('恢复后面板自动关掉', !q('#sheet'));
+  db = JSON.parse(win.localStorage.getItem(SKEY));
+  ok('备份里的新词补进来了', Object.values(db.progress).some(p => p.ko === pick.korean), '现在 ' + Object.keys(db.progress).length + ' 条');
+  ok('语法「已学会」也补进来了', !!db.grammarDone.g001);
+  ok('本机更新的那条没被旧备份覆盖', (db.progress[localFirst] || {}).reps >= 1, 'reps ' + (db.progress[localFirst] || {}).reps);
+  ok('日志取较大值', Object.values(db.log)[0].new === 9, JSON.stringify(Object.values(db.log)[0]));
+
+  // 坏输入不该炸
+  restoreRow.click();
+  await wait(250);
+  q('#sh-ta').value = '不是 json';
+  q('[data-sh="apply"]').click();
+  await wait(200);
+  ok('粘贴垃圾内容只提示、不崩', !!q('#sh-ta') && !!q('#toast'));
+  q('[data-sh="close"]').click();
+  await wait(150);
+  ok('能手动关掉面板', !q('#sheet'));
+
+  ok('没有 JS 报错', s.errs.length === 0, s.errs.slice(0, 2).join(' | '));
+  console.log('\n' + (bad ? ('✗ ' + bad + ' 条不通过') : '✓ 学习记忆全部通过'));
+  process.exit(bad ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
