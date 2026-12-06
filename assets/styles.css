@@ -130,6 +130,22 @@ input { font-family: inherit; font-size: inherit; }
 .chev { color: var(--muted); flex-shrink: 0; opacity: .6; }
 .divider { height: 1px; background: var(--line); margin: 26px 0; }
 
+/* 语法入口单独上色 —— 它在「常用」里排第二，纯灰底太容易划过去。
+   用主题色浅底 + 左侧竖条，换主题色会跟着变。 */
+.row-gram { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.row-gram .r-title { color: var(--accent); font-weight: 650; }
+.row-gram .r-title .pill { font-weight: 500; }
+.row-gram .r-val { color: var(--accent); font-weight: 600; }
+.row-gram .chev { color: var(--accent); opacity: .8; }
+.row-gram.click:hover { background: var(--accent-soft); filter: brightness(.98); }
+
+/* 首页那一行「已学 N 词 · 最后保存 x」——存没存住一眼可见 */
+.persist-line {
+  margin-top: 11px; font-size: 11.5px; line-height: 1.5; color: var(--muted);
+  font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.persist-line.bad { color: var(--warn); font-size: 12px; font-weight: 500; }
+
 /* 药丸标签 */
 .pill {
   display: inline-flex; align-items: center; gap: 5px;
@@ -214,6 +230,13 @@ input { font-family: inherit; font-size: inherit; }
 .stat2 .s.zero .n { color: var(--muted); }
 
 .mainbtn { margin-top: 14px; height: 54px; font-size: 16px; border-radius: 15px; }
+
+/* 「上次背到第 N 个 · 接着来」——比主按钮轻一档，但比普通 ghost 显眼 */
+.resume-btn {
+  margin-top: 12px; height: 46px; font-size: 13.5px;
+  border-color: var(--accent); color: var(--accent);
+  background: var(--accent-soft);
+}
 .quick { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 9px; margin-top: 12px; }
 .quick .btn { padding: 0 6px; font-size: 13.5px; letter-spacing: 0; }
 

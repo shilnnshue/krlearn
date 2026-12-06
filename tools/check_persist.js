@@ -151,6 +151,52 @@ const boot = async (seed) => {
   ok('能手动关掉面板', !q('#sheet'));
 
   ok('没有 JS 报错', s.errs.length === 0, s.errs.slice(0, 2).join(' | '));
+
+  // ---------- 第四轮：背到一半刷新，下次要能接着来 ----------
+  // 用户最容易觉得「进度没记住」的时刻不是存档丢了，而是这一轮没走完 ——
+  // 背到第 3 张关掉页面，重新点开始又从第 1 张排。
+  console.log('\n== 第四轮：背到一半刷新能接着来 ==');
+  let s2 = await boot(null);
+  let w2 = s2.win, q2 = s2.q, wait2 = s2.wait;
+  const nav2 = async h => {
+    w2.location.hash = '#' + h;
+    w2.dispatchEvent(new w2.Event('hashchange'));
+    await wait2(400);
+  };
+  await nav2('home');
+  q2('[data-act="quick"]').click();
+  await wait2(500);
+  for (let i = 0; i < 2; i++) {
+    const b = q2('[data-act="known-fast"]');
+    if (!b) break;
+    b.click();
+    await wait2(420);
+  }
+  // 不点关闭，直接读存档 —— 等价于用户把页面关掉 / 刷新
+  const mid = JSON.parse(w2.localStorage.getItem(SKEY) || '{}');
+  ok('中途存档里记了断点', !!(mid.sess && mid.sess.i > 0),
+    mid.sess ? ('第 ' + mid.sess.i + ' / ' + mid.sess.ids.length + ' 个') : '无');
+  ok('断点记的是这一轮的队列，不是整个词本', !!mid.sess && mid.sess.ids.length === 20,
+    mid.sess ? mid.sess.ids.length + ' 个' : '');
+  w2.close();
+
+  s2 = await boot(JSON.stringify(mid));
+  w2 = s2.win; q2 = s2.q; wait2 = s2.wait;
+  const rb = q2('[data-act="resume"]');
+  ok('首页出现「接着来」', !!rb, rb ? rb.textContent.replace(/\s+/g, ' ').trim() : '无');
+  if (rb) {
+    rb.click();
+    await wait2(700);
+    const pg = (q2('#study-wrap .study-top > div:last-child') || {}).textContent || '';
+    ok('点进去直接落在断点那一张', /3\s*\/\s*20/.test(pg), pg.trim());
+    const c3 = q2('#study-wrap [data-ses="close"]');
+    if (c3) { c3.click(); await wait2(400); }
+    const after = JSON.parse(w2.localStorage.getItem(SKEY) || '{}');
+    ok('关掉后断点也清掉（不会一直挂着）', !after.sess);
+  }
+  ok('第四轮没有 JS 报错', s2.errs.length === 0, s2.errs.slice(0, 2).join(' | '));
+  w2.close();
+
   console.log('\n' + (bad ? ('✗ ' + bad + ' 条不通过') : '✓ 学习记忆全部通过'));
   process.exit(bad ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

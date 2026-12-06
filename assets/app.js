@@ -50,6 +50,9 @@ const DEFAULTS = {
   // DB.log 只记数量（画柱状图用），这里记 id —— 才能按天回看、单独再练。
   // 单词 id 以 w 开头、语法以 g 开头，同一个数组里靠前缀分。
   hist: {},
+  // 断点续学：{ day, g, kind, level, ids: [...], i }。这一轮没走完就关页面时留着，
+  // 下次进来给一张「接着来」，而不是重新排一遍队列。
+  sess: null,
   meta: { updatedAt: 0 }        // 云同步用：谁的时间戳新谁说了算
 };
 let DB = JSON.parse(JSON.stringify(DEFAULTS));
@@ -66,12 +69,50 @@ function load() {
     }
   } catch (e) { console.warn('load failed', e); }
 }
+/* 存档写成功了吗？——写进去立刻读回来比一比。
+   iOS 隐私模式、站点数据被禁、磁盘配额满的时候，setItem 会「静默成功但读不到」，
+   表现出来就是「每次刷新都从头再来」。这种情况必须当场喊出来，不能假装一切正常。 */
+let STORE_OK = true;
+let storeWarned = false;
+let lastSavedRaw = '';
+
+function storeSelfTest() {
+  try {
+    const k = SKEY + '.probe';
+    localStorage.setItem(k, '1');
+    STORE_OK = localStorage.getItem(k) === '1';
+    localStorage.removeItem(k);
+  } catch (e) { STORE_OK = false; }
+  return STORE_OK;
+}
+
 function save() {
   try {
     DB.meta = DB.meta || { updatedAt: 0 };
     DB.meta.updatedAt = Date.now();
-    localStorage.setItem(SKEY, JSON.stringify(DB));
-  } catch (e) { toast('存储空间不足'); }
+    const raw = JSON.stringify(DB);
+    localStorage.setItem(SKEY, raw);
+    // 只比长度：整串比一遍太慢，而「写进去被清掉」通常连长度都对不上
+    if ((localStorage.getItem(SKEY) || '').length !== raw.length) throw new Error('readback');
+    lastSavedRaw = raw;
+    STORE_OK = true;
+  } catch (e) {
+    STORE_OK = false;
+    if (!storeWarned) {
+      storeWarned = true;
+      toast('进度没能保存 · 浏览器不允许写本机存储');
+    }
+  }
+}
+
+/* 同一个网址开了两个标签页时，后保存的那个会被前一个的旧内存覆盖 ——
+   典型症状就是「刚背的又没了、刷新回到同一批」。别人保存了就跟着重新读一遍。 */
+function watchOtherTabs() {
+  window.addEventListener('storage', e => {
+    if (!e || e.key !== SKEY || !e.newValue || e.newValue === lastSavedRaw) return;
+    load();
+    if (!(typeof Ses !== 'undefined' && Ses.on) && !(typeof GSes !== 'undefined' && GSes.on)) render();
+  });
 }
 
 /* ---------- 存档备份与迁移 ----------
@@ -742,9 +783,24 @@ function viewHome() {
     </div>
   </div>
 
+  <div class="persist-line${STORE_OK ? '' : ' bad'}" data-go="${STORE_OK ? 'settings' : 'settings'}">
+    ${STORE_OK
+      ? esc(persistLine())
+      : '⚠ 这台浏览器不允许保存进度 —— 刷新就会从头再来（无痕模式？站点数据被禁？）'}
+  </div>
+
   ${freshTotal === 0 && total > 0 ? `
   <div class="deck-done">「${esc(d.name)}」${total} 词都学过了
     <span class="lib-go" data-go="deck">换下一个词本 ›</span></div>` : ''}
+
+  ${(() => {
+    const rp = resumePoint();
+    if (!rp) return '';
+    const n = rp.ids.length - rp.i;
+    return `<button class="btn btn-ghost btn-block resume-btn" data-act="resume">
+      上次${rp.g ? '背语法' : '背词'}到第 ${rp.i} 个 · 还剩 ${n} 个，接着来 ›
+    </button>`;
+  })()}
 
   <button class="btn btn-primary btn-block mainbtn" data-act="start">开始背词</button>
 
@@ -757,7 +813,13 @@ function viewHome() {
   <div class="sec-title">常用</div>
   <div class="card">
     <div class="row click" data-go="alpha"><div class="r-main"><div class="r-title">字母与发音</div><div class="r-sub">谚文 40 字母 · 音节构建器</div></div>${ICON.chev}</div>
-    <div class="row click" data-go="grammar"><div class="r-main"><div class="r-title">语法</div><div class="r-sub">接续 · 意思 · 例句 · 背诵测验</div></div><div class="r-val">${gAll.length ? gLearned + '/' + gAll.length : ''}</div>${ICON.chev}</div>
+    <div class="row click row-gram" data-go="grammar">
+      <div class="r-main">
+        <div class="r-title">语法 <span class="pill acc">背诵</span></div>
+        <div class="r-sub">接续 · 意思 · 例句 · 背诵测验</div>
+      </div>
+      <div class="r-val">${gAll.length ? gLearned + '/' + gAll.length : ''}</div>${ICON.chev}
+    </div>
     <div class="row click" data-go="list/starred"><div class="r-main"><div class="r-title">生词本</div><div class="r-sub">收藏的重点词</div></div><div class="r-val">${Object.keys(DB.progress).filter(k => DB.progress[k].starred).length || ''}</div>${ICON.chev}</div>
     <div class="row click" data-go="stats"><div class="r-main"><div class="r-title">数据统计</div><div class="r-sub">学习量 · 连续天数</div></div>${ICON.chev}</div>
   </div>
@@ -797,11 +859,17 @@ const Ses = {
   res: null, stats: null, deck: null, rec: {}, quizOf: {}, stamp: 0
 };
 
-function startSession(kind, list) {
+function startSession(kind, list, startAt) {
   if (typeof GSes !== 'undefined' && GSes.on) GSes.on = false;   // 别两层会话叠在一起
   const mode = DB.settings.mode;
   let q = [];
-  if (kind === 'hist') {
+  if (kind === 'resume') {
+    // 断点续学：队列原样搬回来，顺序不能打乱，否则「第几张」就对不上了
+    const byId = {};
+    DATA.words.forEach(w => { byId[w.id] = w; });
+    q = (list || []).map(id => byId[id]).filter(Boolean);
+  }
+  else if (kind === 'hist') {
     // 学习记录页「把这天的词再练一遍」：按给定 id 出题，顺序打乱
     const byId = {};
     DATA.words.forEach(w => { byId[w.id] = w; });
@@ -830,13 +898,14 @@ function startSession(kind, list) {
     const dn = curDeck() ? curDeck().name : '这个词本';
     if (kind === 'review') toast('现在没有到期的单词');
     else if (kind === 'hist') toast('这一天没有可练的单词');
+    else if (kind === 'resume') toast('这一轮已经走完了');
     else if (kind === 'new') {
       toast(freshWords().length ? '今天的新词额度用完了 · 设置里可以调高' : ('「' + dn + '」都学过了'));
     } else toast('没有到期的复习，今天的新词也学完了');
     return;
   }
   Object.assign(Ses, {
-    on: true, queue: q.map(w => w.id), i: 0, kind,
+    on: true, queue: q.map(w => w.id), i: Math.max(0, startAt || 0), kind,
     stats: { right: 0, wrong: 0, mk: mode === 'quick' && kind !== 'test' ? 'quick' : 'quiz' },
     phase: '', cur: null, quiz: null, marked: false,
     rec: {}, quizOf: {}, stamp: 0, miss: []
@@ -848,6 +917,7 @@ function startSession(kind, list) {
 function endSession() {
   audioStop();
   Ses.on = false;
+  clearSessionPoint();
   $('#study-wrap').style.display = 'none';
   $('#study-wrap').innerHTML = '';
   const s = Ses.stats;
@@ -855,8 +925,40 @@ function endSession() {
   render();
 }
 
+/* ---------- 断点续学 ----------
+   「每次刷新都从头再来」最常见的场景不是进度丢了，而是**这一轮还没走完**：
+   20 张卡背到第 6 张关掉页面，下次重新点开始，队列又从头排。
+   所以把「这一轮的队列 + 走到第几张」也存下来，下次给一张「继续」的卡。 */
+function saveSessionPoint() {
+  const on = (typeof Ses !== 'undefined' && Ses.on) ? Ses
+    : ((typeof GSes !== 'undefined' && GSes.on) ? GSes : null);
+  if (!on || !on.queue || !on.queue.length) return;
+  if (on.kind === 'test') { clearSessionPoint(); return; }   // 测验是随手测的，不值得续
+  if (on.i >= on.queue.length) { clearSessionPoint(); return; }
+  DB.sess = {
+    day: todayStr(), g: on === GSes ? 1 : 0, kind: on.kind,
+    level: on.level || null, ids: on.queue.slice(), i: on.i, ts: Date.now()
+  };
+  save();
+}
+
+function clearSessionPoint() {
+  if (!DB.sess) return;
+  DB.sess = null;
+  save();
+}
+
+/* 只有「今天」且没走完的才算，跨天就作废 —— 昨天的队列今天接着背没意义 */
+function resumePoint() {
+  const s = DB.sess;
+  if (!s || s.day !== todayStr() || !s.ids || !s.ids.length) return null;
+  if (!(s.i > 0) || s.i >= s.ids.length) return null;
+  return s;
+}
+
 function nextCard() {
   if (Ses.i >= Ses.queue.length) return showSummary();
+  saveSessionPoint();          // 记下「走到第几张」，刷新后能接着来
   Ses.stamp++;
   Ses.cur = word(Ses.queue[Ses.i]);
   Ses.quiz = null;
@@ -1250,6 +1352,7 @@ function renderResult() {
       <div class="sg card"><div class="n" style="color:var(--warn)">${s.wrong}</div><div class="l">答错</div></div>
     </div>
     ${skipped ? `<div style="margin-top:14px;font-size:12.5px;color:var(--muted)">另有 ${skipped} 个词滑过去了，没算进正确率，下次还会出现</div>` : ''}
+    ${Ses.kind === 'test' ? `<div style="margin-top:14px;font-size:12px;line-height:1.7;color:var(--muted)">这是测验，只统计正确率、<b>不写入复习进度</b>。<br>想让这批词进记忆队列，用「开始背词」或「快速自评」。</div>` : ''}
     ${wrongIds.length ? `<button class="btn btn-primary btn-block" style="margin-top:30px" data-reswrong="1">只练这次错的 ${wrongIds.length} 个</button>` : ''}
     <button class="btn ${wrongIds.length ? 'btn-ghost' : 'btn-primary'} btn-block${wrongIds.length ? '' : ' mainbtn'}" style="margin-top:${wrongIds.length ? 12 : 34}px" data-ses="close">完成</button>
   </div>`;
@@ -1480,6 +1583,7 @@ function answer(rating) {
 
 function showSummary() {
   Ses.phase = 'result';
+  clearSessionPoint();         // 走完了就不用续了
   renderStudy();
 }
 
@@ -2239,7 +2343,7 @@ function gNextText(gid) {
   return Math.round(day) + ' 天后';
 }
 
-function startGram(kind, level, list) {
+function startGram(kind, level, list, startAt) {
   let q = list || [];
   if (!list) {
     if (kind === 'review') {
@@ -2257,11 +2361,13 @@ function startGram(kind, level, list) {
     toast(kind === 'review' ? '语法暂时没有到期的' : '这个范围里的语法都学过了');
     return;
   }
+  // 断点续学传进来的是 id 数组，普通调用传的是语法对象，两种都收
+  const qids = q.map(x => (typeof x === 'string' ? x : x.id)).filter(Boolean);
   // 单词会话和语法会话共用一层外壳，开一个必须收另一个
   if (Ses.on) { Ses.on = false; }
   audioStop();
   Object.assign(GSes, {
-    on: true, kind, level: level || null, queue: q.map(g => g.id), i: 0,
+    on: true, kind, level: level || null, queue: qids, i: Math.max(0, startAt || 0),
     phase: '', cur: null,
     quiz: null, rec: {}, quizOf: {}, stats: { right: 0, wrong: 0 }, stamp: 0
   });
@@ -2272,6 +2378,7 @@ function startGram(kind, level, list) {
 function gEnd() {
   audioStop();
   GSes.on = false;
+  clearSessionPoint();
   $('#study-wrap').style.display = 'none';
   $('#study-wrap').innerHTML = '';
   const s = GSes.stats;
@@ -2281,6 +2388,7 @@ function gEnd() {
 
 function gNext() {
   if (GSes.i >= GSes.queue.length) return gSummary();
+  saveSessionPoint();          // 语法同理：记住走到第几条
   GSes.stamp++;
   GSes.cur = grammarAll().find(g => g.id === GSes.queue[GSes.i]) || null;
   if (!GSes.cur) { GSes.i++; return gNext(); }
@@ -2553,6 +2661,7 @@ function gResultHtml() {
 
 function gSummary() {
   GSes.phase = 'result';
+  clearSessionPoint();
   renderGram();
 }
 
@@ -3145,6 +3254,12 @@ function bindView() {
         startSession('review');
       }
       if (a === 'new') startSession('new');
+      if (a === 'resume') {
+        const rp = resumePoint();
+        if (!rp) { toast('没有可以接着来的进度'); render(); return; }
+        if (rp.g) startGram('resume', rp.level, rp.ids, rp.i);
+        else startSession('resume', rp.ids, rp.i);
+      }
       if (a === 'pure') startSession('pure');
       if (a === 'quick') startSession('quick');
       if (a === 'test') startSession('test');
@@ -3548,9 +3663,11 @@ function rescueArchive() {
 }
 
 async function boot() {
+  storeSelfTest();          // 先确认这台浏览器到底能不能存东西
   rescueArchive();
   backupArchive();          // 先把上一版存档留一份，再读
   load(); applyTheme();
+  watchOtherTabs();         // 别让另一个标签页的旧内存覆盖刚背的进度
   try {
     const [L, W, D, C, LM, G, GX] = await Promise.all([
       fetch('data/letters.json').then(r => r.json()),
