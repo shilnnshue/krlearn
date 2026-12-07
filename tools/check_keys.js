@@ -254,6 +254,64 @@ const BASE = process.env.KR_BASE || 'http://127.0.0.1:8765/index.html';
     ok('首页有「开始背词」', false);
   }
 
+  console.log('\n== 结算页（快速自评：一路按 → 全标认识）==');
+  /* 快速自评的卡上韩文和中文是同时摆着的，点「认识」是自评、不是答题。
+     以前结算页照搬测验那套，会给出「100% 正确率 / 答对 20」——
+     看着像满分，实际上什么都没考。 */
+  const cells = () => qa('#study-wrap .stat-grid .sg .n').map(x => x.textContent.trim());
+  const bigNum = () => {
+    const el = q('#study-wrap .study-body div[style*="font-size:54px"]');
+    return el ? el.textContent.trim() : '';
+  };
+  const runQuick = async k => {
+    await nav('home');
+    const b = q('[data-act="quick"]');
+    if (!b) { ok('首页有「快速自评」', false); return null; }
+    b.click();
+    await wait(500);
+    const total = +(function () {
+      const t = (q('#study-wrap .study-top') || {}).textContent || '';
+      const m = t.replace(/\s+/g, '').match(/(\d+)\/(\d+)/);
+      return m ? +m[2] : 0;
+    })();
+    let sum = null;
+    for (let i = 0; i < 140; i++) {
+      const body = q('#study-wrap .study-body');
+      const t = body ? (body.textContent || '') : '';
+      if (/完成/.test(t) && /标了/.test(t)) { sum = t; break; }
+      doc.body.dispatchEvent(new win.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+      await wait(55);
+    }
+    const out = {
+      total, sum: sum ? sum.replace(/\s+/g, ' ').trim() : '', cells: cells(), big: bigNum(),
+      // 自评 / 纯背都不测验，顶上那个模式开关说的是「下次背词用哪种」，
+      // 摆在这一轮里就是误导 —— 截图里显示成「经典」，可眼前明明是自评卡
+      tgl: !!q('#study-wrap [data-mode-tgl]'),
+      chip: ((q('#study-wrap .mode-chip') || {}).textContent || '').trim(),
+    };
+    const done = q('#study-wrap .study-body [data-ses="close"]');
+    if (done) { done.click(); await wait(300); }
+    return out;
+  };
+
+  const r1 = await runQuick('ArrowRight');
+  ok('快速自评一路按 → 能走到结算页', !!(r1 && r1.sum), r1 && r1.sum ? r1.sum.slice(0, 30) : '没进结算');
+  ok('自评结算不说「正确率」', !!(r1 && r1.sum) && !/正确率/.test(r1.sum));
+  ok('自评结算说的是「标了几个认识」', !!(r1 && r1.sum) && /标了/.test(r1.sum));
+  ok('全标认识时大字等于题数', !!(r1 && r1.total) && r1.big === String(r1.total), r1 ? r1.big + ' / ' + r1.total : '');
+  ok('全标认识时「不认识」是 0', !!(r1 && r1.cells.length === 2) && r1.cells[1] === '0', r1 ? r1.cells.join(' / ') : '');
+  ok('快速自评顶部不挂模式开关', !!(r1 && !r1.tgl), r1 ? '模式开关' + (r1.tgl ? '在' : '不在') : '');
+  ok('快速自评顶部标的是「自评」', !!(r1 && r1.chip === '自评'), r1 ? '标签：' + r1.chip : '');
+
+  console.log('\n== 结算页（快速自评：一路按 ← 全标不认识）==');
+  const r2 = await runQuick('ArrowLeft');
+  ok('快速自评一路按 ← 也能走完', !!(r2 && r2.sum), r2 && r2.sum ? r2.sum.slice(0, 30) : '没进结算');
+  ok('全标不认识时不摆「0%」', !!(r2 && r2.sum) && !/0%/.test(r2.sum));
+  ok('全标不认识时大字是 0', !!(r2 && r2.big === '0'), r2 ? r2.big : '');
+  ok('全标不认识时两个格子加回去等于题数',
+    !!(r2 && r2.total) && (+r2.cells[0] + +r2.cells[1]) === r2.total, r2 ? r2.cells.join(' + ') + ' = ' + r2.total : '');
+  await nav('home');
+
   // ---- 提示文案两套都得在 ----
   // jsdom 里 'ontouchstart' in window 恒为 true，所以上面只能验「有一版」。
   // 这里直接查源码，确保桌面那版（键盘提示）没被后来的人删掉。

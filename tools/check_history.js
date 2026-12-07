@@ -82,9 +82,10 @@ const dayKey = (back) => {
 
   console.log('\n== 结算页「只练这次错的」 ==');
   const resTxt = (q('#study-wrap .study-body') || {}).textContent.replace(/\s+/g, ' ').trim();
-  ok('走完一轮到结算页', /正确率/.test(resTxt), resTxt.slice(0, 40));
+  // 快速自评的结算页改成自评口径了（标了几个认识 / 不认识），没有「正确率」。
+  ok('走完一轮到结算页', /正确率|标了/.test(resTxt), resTxt.slice(0, 40));
   const rwBtn = q('#study-wrap [data-reswrong]');
-  ok('结算页有「只练这次错的」', !!rwBtn, rwBtn ? rwBtn.textContent.trim() : '无');
+  ok('结算页有「只练这次不认识的」', !!rwBtn, rwBtn ? rwBtn.textContent.trim() : '无');
   ok('按钮数字是错的个数（1 个）', !!rwBtn && /1\s*个/.test(rwBtn.textContent), rwBtn ? rwBtn.textContent.trim() : '');
   if (rwBtn) {
     rwBtn.click();

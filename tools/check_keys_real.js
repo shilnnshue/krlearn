@@ -223,6 +223,35 @@ class CDP {
       await sleep(350);
     }
 
+    /* ④-e 快速自评整轮：一路 →（= 「认识」）走到结算页，并确认真落了盘。
+       结算页以前照搬测验那套，全标认识会给一个「100% 正确率」——
+       看着像满分，其实一道题都没考。这条同时钉住文案和写入。 */
+    console.log('\n\033[1m== 快速自评：整轮（结算页 + 进度落盘）==\033[0m');
+    await ev(`location.hash = '#home'`);
+    await sleep(400);
+    const qkOk = await ev(`(() => { const b = document.querySelector('[data-act="quick"]'); if (!b) return false; b.click(); return true; })()`);
+    ok(qkOk && await ev(`!!document.querySelector('#study-wrap [data-act="known-fast"]')`),
+      '快速自评打开，停在自评面', qkOk ? '' : '首页没有快速自评入口');
+    const progRaw = () => ev(`(() => { try {
+      return JSON.stringify((JSON.parse(localStorage.getItem('krlearn.v1') || '{}')).progress || {});
+    } catch (e) { return ''; } })()`);
+    const pr0 = await progRaw();
+    let qsum = '';
+    for (let i = 0; i < 40; i++) {
+      qsum = await ev(`(() => {
+        const t = ((document.querySelector('#study-wrap .study-body') || {}).textContent || '');
+        return /完成/.test(t) && /标了/.test(t) ? t.replace(/[ \\t\\n]+/g, ' ').trim() : '';
+      })()`);
+      if (qsum) break;
+      await right();
+    }
+    ok(!!qsum, '一路按 → 走到结算页', (qsum || '没进结算').slice(0, 40));
+    ok(!!qsum && !/正确率/.test(qsum), '自评结算不摆「正确率」');
+    const pr1 = await progRaw();
+    ok(!!pr1 && pr1 !== pr0, '这一轮的进度真的写进存档了', (pr0.length + ' → ' + pr1.length + ' 字节'));
+    await ev(`(() => { const b = document.querySelector('#study-wrap [data-ses="close"]'); if (b) b.click(); return !!b; })()`);
+    await sleep(350);
+
     /* ⑤ 鼠标兜底：两侧翻页钮（键盘焦点拿不到时唯一的出口） */
     console.log('\n\033[1m== 两侧翻页钮 ==\033[0m');
     await ev(`location.hash = '#home'`);

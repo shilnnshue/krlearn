@@ -211,7 +211,9 @@ const boot = async (seed, bak) => {
   const kb = q3('[data-act="known-fast"]');
   if (kb) { kb.click(); await wait3(600); }
   const endTxt = ((q3('#study-wrap .study-body') || {}).textContent || '').replace(/\s+/g, ' ').trim();
-  ok('一张卡也能走到结算页', /正确率/.test(endTxt), endTxt.slice(0, 30));
+  // 快速自评现在按自评的口径说（「标了几个认识」），不再有「正确率」二字 ——
+  // 这里只验「结算页出来了」，具体文案由 check_keys.js 那几条盯着。
+  ok('一张卡也能走到结算页', /正确率|标了|跳过|过了/.test(endTxt), endTxt.slice(0, 30));
   const fin = JSON.parse(w3.localStorage.getItem(SKEY) || '{}');
   ok('走完后断点被清掉', !fin.sess);
   const cf = q3('#study-wrap [data-ses="close"]');

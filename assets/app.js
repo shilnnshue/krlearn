@@ -1150,7 +1150,9 @@ function startSession(kind, list, startAt) {
   }
   Object.assign(Ses, {
     on: true, queue: q.map(w => w.id), i: Math.max(0, startAt || 0), kind,
-    stats: { right: 0, wrong: 0, mk: mode === 'quick' && kind !== 'test' ? 'quick' : 'quiz' },
+    /* selfN / quizN 分开数：一个是「你自己说记不记得」，一个是「这道题答对没有」。
+       结算页那套「正确率」只对后者成立，混着数就会把自评说成考试成绩。 */
+    stats: { right: 0, wrong: 0, selfN: 0, quizN: 0 },
     phase: '', cur: null, quiz: null, marked: false,
     rec: {}, quizOf: {}, stamp: 0, miss: []
   });
@@ -1368,13 +1370,19 @@ function renderStudy() {
   // 走到结算页时 Ses.i 已经等于 total，直接 i+1 会写成「3 / 2」。
   const stepNo = Ses.phase === 'result' ? total : Math.min(Ses.i + 1, total);
 
-  const canTgl = Ses.kind !== 'test' && Ses.kind !== 'pure';
+  /* 快速自评和纯背都不测验，模式开关在这里没有意义 —— 那个 chip 显示的是
+     「下次开始背词用哪种模式」，跟眼前这一轮无关：在自评卡上顶着「经典」两个字，
+     最容易让人以为自己在背词（截图一验就露）。改成跟纯背一样的静态标签。 */
+  const canTgl = Ses.kind !== 'test' && Ses.kind !== 'pure' && Ses.kind !== 'quick';
+  const staticChip = Ses.kind === 'pure'
+    ? '<span class="mode-chip static" title="纯背：翻面就算过了一遍，不测验">纯背</span>'
+    : (Ses.kind === 'quick'
+      ? '<span class="mode-chip static" title="快速自评：自己说认不认识，不测验">自评</span>' : '');
   const top = `
   <div class="study-top">
     <button class="tb-btn" data-ses="close">${ICON.close}</button>
     <div class="prog"><div class="bar"><i style="width:${pct}%"></i></div></div>
-    ${canTgl ? `<button class="mode-chip" data-mode-tgl="1" title="点一下切换">${DB.settings.mode === 'quick' ? '快速' : '经典'}</button>`
-      : (Ses.kind === 'pure' ? '<span class="mode-chip static" title="纯背：翻面就算过了一遍，不测验">纯背</span>' : '')}
+    ${canTgl ? `<button class="mode-chip" data-mode-tgl="1" title="点一下切换">${DB.settings.mode === 'quick' ? '快速' : '经典'}</button>` : staticChip}
     <div style="font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums;flex-shrink:0">${stepNo} / ${total}</div>
   </div>`;
 
@@ -1619,6 +1627,27 @@ function renderResult() {
   </div>`;
   }
 
+  /* 快速自评：一张卡上韩文和中文同时摆着，点的是「我认得这个词」，
+     不是「我答对了这道题」。照搬测验那套「正确率」，结果就是每张都点「认识」
+     时给出一个 100% —— 看着像满分，其实一道题都没考。
+     换成自评的口径：标了几个「认识」、几个「不认识」。 */
+  if (s.selfN && !s.quizN) {
+    return `
+  <div class="study-body" style="justify-content:center;justify-content:safe center;text-align:center">
+    <div style="font-size:54px;font-weight:650;letter-spacing:-.03em;color:var(--accent)">${s.right}</div>
+    <div style="color:var(--muted);font-size:13.5px;letter-spacing:.08em;margin-top:6px">个词标了「认识」</div>
+    <div class="stat-grid" style="margin-top:30px">
+      <div class="sg card"><div class="n" style="color:var(--accent)">${s.right}</div><div class="l">认识</div></div>
+      <div class="sg card"><div class="n" style="color:${s.wrong ? 'var(--warn)' : 'var(--muted)'}">${s.wrong}</div><div class="l">不认识</div></div>
+    </div>
+    <div style="margin-top:22px;font-size:12.5px;line-height:1.75;color:var(--muted)">
+      自评不判对错，只看你记不记得。<br>标「认识」的按记住排了下次复习，标「不认识」的很快会再出现。
+    </div>
+    ${wrongIds.length ? `<button class="btn btn-primary btn-block" style="margin-top:26px" data-reswrong="1">只练这次不认识的 ${wrongIds.length} 个</button>` : ''}
+    <button class="btn ${wrongIds.length ? 'btn-ghost' : 'btn-primary'} btn-block${wrongIds.length ? '' : ' mainbtn'}" style="margin-top:${wrongIds.length ? 12 : 26}px" data-ses="close">完成</button>
+  </div>`;
+  }
+
   /* 一题都没答的时候，「0%」不能摆到正中间 —— 那读起来是「全错了」，
      实际是一道都没答（测验题被一路跳过，或者一直点「跳过」）。
      这种情况该说的是「跳过了多少个」，别硬给一个评分。 */
@@ -1757,6 +1786,7 @@ function pickOption(btn) {
   const sk = $('#study-wrap [data-act="skip"]');
   if (sk) sk.remove();                       // 答完了就没有「跳过」可点
   if (correct) Ses.stats.right++; else Ses.stats.wrong++;
+  Ses.stats.quizN = (Ses.stats.quizN || 0) + 1;   // 这一轮里有「真做过题」
   if (Ses.kind !== 'test') {
     const before = progOf(Ses.cur.id);
     const isFirstTouch = !before || before.state === ST.New;
@@ -1900,6 +1930,9 @@ function answer(rating) {
   }
   Ses.stats.right += (rating >= 3 ? 1 : 0);
   Ses.stats.wrong += (rating < 3 ? 1 : 0);
+  /* 走 answer 的都是「翻面之后自己判断认不认识」，没有做题这一步。
+     结算页要靠这个数决定说「正确率」还是说「标了几个认识」。 */
+  Ses.stats.selfN = (Ses.stats.selfN || 0) + 1;
   if (rating < 3) noteMiss(w.id);
   Ses.i++;
   nextCard();
