@@ -1619,6 +1619,23 @@ function renderResult() {
   </div>`;
   }
 
+  /* 一题都没答的时候，「0%」不能摆到正中间 —— 那读起来是「全错了」，
+     实际是一道都没答（测验题被一路跳过，或者一直点「跳过」）。
+     这种情况该说的是「跳过了多少个」，别硬给一个评分。 */
+  if (!total) {
+    const n = Ses.queue.length;
+    return `
+  <div class="study-body" style="justify-content:center;justify-content:safe center;text-align:center">
+    <div style="font-size:54px;font-weight:650;letter-spacing:-.03em;color:var(--muted)">${n}</div>
+    <div style="color:var(--muted);font-size:13.5px;letter-spacing:.08em;margin-top:6px">个词跳过了测验</div>
+    <div style="margin-top:22px;font-size:12.5px;line-height:1.75;color:var(--muted)">
+      没答题就不算正确率。<br>跳过的词这次不算过，下一轮还会出现。
+    </div>
+    ${Ses.kind === 'test' ? `<div style="margin-top:14px;font-size:12px;line-height:1.7;color:var(--muted)">这是测验，<b>不写入复习进度</b>。</div>` : ''}
+    <button class="btn btn-primary btn-block mainbtn" data-ses="close">完成</button>
+  </div>`;
+  }
+
   const skipped = Math.max(0, Ses.queue.length - total);
   return `
   <div class="study-body" style="justify-content:center;justify-content:safe center;text-align:center">

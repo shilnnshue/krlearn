@@ -84,7 +84,7 @@ line "== 9/13 键盘方向键（逻辑 + 真实按键通路 · 含两侧翻页�
 # 两套分工：jsdom 验逻辑（合成事件直接塞给监听器），真 Chrome 验通路
 # （CDP 打真实按键，才可能暴露「事件根本没到页面」这种焦点问题）。
 if [ "$SERVED" = "1" ]; then
-  run_node tools/check_keys.js 20
+  run_node tools/check_keys.js 26
   run_node tools/check_keys_real.js 20
 else echo "跳过（服务未启动）"; FAIL=1; fi
 

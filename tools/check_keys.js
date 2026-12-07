@@ -219,6 +219,35 @@ const BASE = process.env.KR_BASE || 'http://127.0.0.1:8765/index.html';
     if (gClose) { gClose.click(); await wait(300); }
   }
 
+  // ---- 全跳过：结算页不能给「0%」这种假评分 ----
+  //
+  // 经典模式下每张卡是「正面 → 背面 → 一道测验」，测验面上按 → 是「跳过」。
+  // 一路按 → 走完 20 张，就是 20 题全跳过、一题没答 —— 这时原来标题是「0% 正确率」，
+  // 读起来像全答错了。改成说清楚「多少个词跳过了测验」。
+  console.log('\n== 结算页（一题没答时）==');
+  await nav('home');
+  const st = q('[data-act="start"]');
+  if (st) {
+    st.click();
+    await wait(420);
+    let sum = null;
+    for (let i = 0; i < 80; i++) {
+      doc.body.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+      await wait(70);
+      const body = q('#study-wrap .study-body');
+      const t = body ? (body.textContent || '') : '';
+      if (/完成/.test(t) && /(正确率|跳过)/.test(t)) { sum = t; break; }
+    }
+    ok('一路按 → 能走到结算页', !!sum, sum ? sum.replace(/\s+/g, ' ').trim().slice(0, 28) : '没进结算');
+    ok('全跳过时不摆「0%」', !!sum && !/0%/.test(sum));
+    ok('全跳过时说清楚跳过了多少', !!sum && /跳过/.test(sum));
+    const doneBtn = q('#study-wrap .study-body [data-ses="close"]');
+    if (doneBtn) { doneBtn.click(); await wait(300); }
+    await nav('home');
+  } else {
+    ok('首页有「开始背词」', false);
+  }
+
   // ---- 提示文案两套都得在 ----
   // jsdom 里 'ontouchstart' in window 恒为 true，所以上面只能验「有一版」。
   // 这里直接查源码，确保桌面那版（键盘提示）没被后来的人删掉。
