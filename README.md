@@ -376,12 +376,13 @@ krlearn/
     ├── grammar_scope.json# 语法对照清单（270 条，人工整理，不是官方发布表）
     ├── check_grammar.js  # 语法栏目交互回归（筛选 / 搜索 / 详情 / 例句音频 / 返回保持）
     ├── check_pay.js      # 赞赏页回归（收款码就位 / 入口 / 缺图降级 / 单卡居中）
-    ├── check_tts.js      # 朗读兜底回归（缺音频才念 / 被拦不念 / 关掉不念 / 有音频不念）
+    ├── check_tts.js      # 朗读回归（缺音频才念 / 被拦不念 / 关掉不念 / 有音频不念 / 翻面默认自动读）
+    ├── check_stats.js    # 统计口径回归（生词本 / 错题 / 连续天数 与点进去的列表一致）
     ├── crop_pay.py       # 从微信/支付宝导出的长图里裁出二维码白卡
     ├── shot.js           # CDP 截图工具（配无头 Chrome，验收页面用）
     ├── check_keys.js     # 键盘回归（jsdom：← → 切栏目 / 子页返回 / 翻面 / 上一题下一题）
     ├── check_keys_real.js # 同一套键盘断言，但用真 Chrome + CDP 打真实按键（验事件通路，不只验逻辑）
-    ├── check_all.sh      # 一条命令跑完：数据 + 视图 + 语法 + 点词 + 键盘 + 赞赏 + 朗读兜底 + 音频
+    ├── check_all.sh      # 一条命令跑完：数据 + 视图 + 语法 + 点词 + 键盘 + 赞赏 + 朗读 + 统计口径 + 布局 + 音频
     ├── jsdom_check.js    # 无浏览器时的视图回归（node + jsdom）
     ├── shot.js / shot_flow.js / _run_flow.sh  # CDP 截图验收（需要浏览器）
     └── _check.sh         # 14 视图回归；浏览器不可用时自动降级到 jsdom

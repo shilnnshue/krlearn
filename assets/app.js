@@ -531,6 +531,18 @@ function learnedCount() {
 function masteredCount() {
   return deckWords().filter(w => { const p = DB.progress[w.id]; return p && p.mastered; }).length;
 }
+/* 生词本 / 错题的个数，首页和统计页原来各写了一遍，口径还不一样：
+   首页数的「生词本」是全部词本，统计页数的「错题在册」也是全部词本，
+   可点进去的列表（viewList）只列当前词本的词 ——
+   换过词本的人会看到「生词本 12」「错题在册 9」，点进去是 0 个：
+   数字对不上列表，比数字不显示更让人不信任。
+   统一收敛到这两个函数，跟旁边「本词本已学 / 已掌握」同一口径。 */
+function starredCount() {
+  return deckWords().filter(w => DB.progress[w.id] && DB.progress[w.id].starred).length;
+}
+function wrongCount() {
+  return deckWords().filter(w => DB.progress[w.id] && DB.progress[w.id].wrong > 0).length;
+}
 function bumpLog(kind, id, miss) {
   const t = todayStr();
   DB.log[t] = DB.log[t] || { new: 0, review: 0 };
@@ -982,8 +994,8 @@ function viewHome() {
   const gAll = DATA.grammar || [];
   const gLearned = gAll.filter(g => gSeen(g)).length;
   // 首页那些「0」一律不显示 —— 满屏的 0 只是噪音，不提供任何信息
-  const starredN = Object.keys(DB.progress).filter(k => DB.progress[k].starred).length;
-  const wrongN = deckWords().filter(w => { const p = DB.progress[w.id]; return p && p.wrong > 0; }).length;
+  const starredN = starredCount();
+  const wrongN = wrongCount();
 
   // 主按钮只有一个意思：接着背新词。
   // 以前它是「有到期复习就先复习」，于是纯背/学新词的人一点就满屏旧词；
@@ -3536,14 +3548,18 @@ function viewStats() {
   }
   const maxV = Math.max(1, ...days.map(d => (d.v.new || 0) + (d.v.review || 0)));
 
-  // 连续天数
+  /* 连续天数：今天还没开始学不算「断了」（今天空着就从昨天往前数，
+     只有昨天也没有才是真断）。这条逻辑原来就写对了，只是
+     `else if (i > 0) break;` 把「今天这一轮什么都不做」藏在一个空分支里，
+     读起来像 bug —— 改成显式 continue，行为一模一样。 */
   let streak = 0;
   for (let i = 0; i < 400; i++) {
     const d = new Date(); d.setDate(d.getDate() - i);
     const k = dayStr(d);
     const l = DB.log[k];
     if (l && (l.new + l.review) > 0) streak++;
-    else if (i > 0) break;
+    else if (i === 0) continue;        // 今天还没动，不算断
+    else break;
   }
 
   const totalNew = Object.values(DB.log).reduce((a, b) => a + (b.new || 0), 0);
@@ -3570,7 +3586,7 @@ function viewStats() {
   <div class="stat-grid" style="margin-top:10px">
     <div class="sg card"><div class="n">${learnedCount()}</div><div class="l">本词本已学</div></div>
     <div class="sg card"><div class="n">${masteredCount()}</div><div class="l">已掌握</div></div>
-    <div class="sg card"><div class="n">${Object.values(DB.progress).filter(p => p.wrong > 0).length}</div><div class="l">错题在册</div></div>
+    <div class="sg card"><div class="n">${wrongCount()}</div><div class="l">错题在册</div></div>
   </div>
 
   <div class="sec-title">近 14 天学习量</div>

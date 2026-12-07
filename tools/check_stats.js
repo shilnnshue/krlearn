@@ -1,0 +1,168 @@
+// 统计口径回归：数字必须跟「点进去看到的那一页」对得上
+//
+// 起因：首页的「生词本」数和统计页的「错题在册」数，原来数的是**全部词本**，
+// 可点进去的列表（viewList）只列**当前词本**的词。换过词本的人会看到
+// 「生词本 12」点进去 0 个 —— 数字对不上列表，比不显示这个数字更伤信任。
+// 现在三处统一走 starredCount() / wrongCount()。
+//
+// 顺带钉住「连续天数」：今天还没开始学不算断（早上打开看到 0 会以为自己白学了）。
+//
+// 用法：node tools/check_stats.js（需要本地服务跑在 8765）
+const { JSDOM, VirtualConsole } = require('jsdom');
+const BASE = 'http://127.0.0.1:8765/index.html';
+const SKEY = 'krlearn.v1';
+
+const boot = async (seed) => {
+  const errs = [];
+  const vc = new VirtualConsole();
+  vc.on('jsdomError', e => errs.push('jsdomError: ' + (e.message || e)));
+  const dom = await JSDOM.fromURL(BASE, {
+    runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true, virtualConsole: vc,
+    beforeParse(win) {
+      try { win.localStorage.clear(); } catch (e) {}
+      try { win.localStorage.setItem('krlearn.sess', JSON.stringify({ u: 'selftest', token: 'local', created: Date.now() })); } catch (e) {}
+      if (seed) win.localStorage.setItem(SKEY, seed);
+      win.fetch = (u, o) => fetch(new URL(u, BASE).href, o);
+      win.HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
+      win.HTMLMediaElement.prototype.pause = function () {};
+      win.HTMLMediaElement.prototype.load = function () {};
+      win.matchMedia = () => ({
+        matches: false, media: '', addListener() {}, removeListener() {},
+        addEventListener() {}, removeEventListener() {}, onchange: null,
+      });
+      win.scrollTo = () => {};
+      win.HTMLElement.prototype.scrollTo = function () {};
+    },
+  });
+  const win = dom.window, doc = win.document;
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const q = s => doc.querySelector(s);
+  const nav = async h => {
+    win.location.hash = '#' + h;
+    win.dispatchEvent(new win.Event('hashchange'));
+    await wait(400);
+  };
+  const t0 = Date.now();
+  while (Date.now() - t0 < 15000) {
+    if (/全库\s*\d+\s*词/.test((q('#view') || {}).textContent || '')) break;
+    await wait(120);
+  }
+  return { dom, win, doc, wait, q, nav, errs };
+};
+
+const dayKey = (back) => {
+  const d = new Date(); d.setDate(d.getDate() - back);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+};
+
+/* 存进去的这几个 id 不在延世 1 的词表里 —— 模拟「以前学过别的词本」 */
+const OUTSIDE = {
+  w9001: { starred: true, wrong: 3, state: 2 },
+  w9002: { starred: false, wrong: 1, state: 2 },
+};
+function progOf(o) {
+  return Object.assign({
+    due: Date.now() + 86400000, stability: 1, difficulty: 5, elapsed_days: 0,
+    scheduled_days: 1, reps: 1, lapses: 0, state: 2, last_review: null,
+    mastered: false, starred: false, wrong: 0,
+  }, o);
+}
+
+(async () => {
+  let bad = 0;
+  // 注意顺序是 (条件, 说明, 附带信息) —— 写反了字符串永远 truthy，会全绿还看不出来
+  const ok = (cond, label, extra) => {
+    console.log('  ' + (cond ? '✓' : '✗') + ' ' + label + (extra ? '　' + extra : ''));
+    if (!cond) bad++;
+  };
+
+  // 页面上「N 个」这种标题统一这么读
+  const listCount = async (q, nav, hash) => {
+    await nav(hash);
+    const t = ((q('#view .sec-title') || {}).textContent || '');
+    const m = t.match(/(\d+)\s*个/);
+    return { n: m ? +m[1] : -1, t: t.replace(/\s+/g, ' ').trim() };
+  };
+  // 统计页某个格子上的数字（按标签找）
+  const statCell = (q, label) => {
+    const cells = [...q('#view').querySelectorAll('.stat-grid .sg')];
+    const hit = cells.find(c => ((c.querySelector('.l') || {}).textContent || '').trim() === label);
+    return hit ? +(((hit.querySelector('.n') || {}).textContent) || '0') : null;
+  };
+  // 首页某一行右边的数字（空着就是 0）
+  const homeVal = (q, go) => {
+    const row = q('#view [data-go="' + go + '"]');
+    const el = row ? row.querySelector('.r-val') : null;
+    const t = el ? el.textContent.trim() : '';
+    return t === '' ? 0 : (+t || 0);
+  };
+
+  // ---------- 一、以前学过别的词本：数字不能比列表多 ----------
+  console.log('\n== 一、别的词本的收藏 / 错题不算进当前词本 ==');
+  {
+    const progress = {};
+    Object.keys(OUTSIDE).forEach(k => { progress[k] = progOf(OUTSIDE[k]); });
+    const s = await boot(JSON.stringify({ settings: { deck: 'yonsei1' }, progress }));
+    const { q, nav } = s;
+
+    await nav('home');
+    const homeStar = homeVal(q, 'list/starred');
+    ok(homeStar === 0, '首页「生词本」不算别的词本里的词', homeStar + ' 个');
+
+    const sl = await listCount(q, nav, 'list/starred');
+    ok(sl.n === homeStar, '首页生词本数 = 生词本列表条数', homeStar + ' / ' + sl.t);
+
+    const wl = await listCount(q, nav, 'list/wrong');
+    await nav('stats');
+    const cell = statCell(q, '错题在册');
+    ok(cell === wl.n, '统计页「错题在册」= 错题集条数', cell + ' / ' + wl.t);
+    ok(cell === 0, '别的词本考过的错题不在这里冒出来', '错题在册 ' + cell);
+    ok(s.errs.length === 0, '没有 JS 错误', s.errs.slice(0, 2).join(' | ') || '无');
+    s.dom.window.close();
+  }
+
+  // ---------- 二、当前词本里真收藏一个：首页 / 列表都该是 1 ----------
+  console.log('\n== 二、当前词本里收藏一个词，三个地方一起变 ==');
+  {
+    const s = await boot(JSON.stringify({ settings: { deck: 'yonsei1' } }));
+    const { q, nav, wait, win } = s;
+    await nav('entry/w0001');
+    const star = q('#view [data-star]');
+    ok(!!star, '词条页有「加入生词本」开关');
+    if (star) { star.click(); await wait(260); }
+    const store = JSON.parse(win.localStorage.getItem(SKEY) || '{}');
+    ok(!!(store.progress && store.progress.w0001 && store.progress.w0001.starred),
+      '存档里 w0001 标成了收藏', store.progress && store.progress.w0001 ? String(store.progress.w0001.starred) : '无');
+
+    await nav('home');
+    const homeStar = homeVal(q, 'list/starred');
+    ok(homeStar === 1, '首页「生词本」是 1', homeStar + '');
+    const sl = await listCount(q, nav, 'list/starred');
+    ok(sl.n === 1, '生词本列表里也是 1 个', sl.t);
+    ok(s.errs.length === 0, '没有 JS 错误', s.errs.slice(0, 2).join(' | ') || '无');
+    s.dom.window.close();
+  }
+
+  // ---------- 三、连续天数：今天还没学，不算断 ----------
+  console.log('\n== 三、连续天数（今天还没开始学） ==');
+  const streakOf = async (log) => {
+    const s = await boot(JSON.stringify({ settings: { deck: 'yonsei1' }, log }));
+    await s.nav('stats');
+    const n = statCell(s.q, '连续天数');
+    s.dom.window.close();
+    return n;
+  };
+  {
+    const a = await streakOf({ [dayKey(0)]: { new: 3, review: 1 }, [dayKey(1)]: { new: 2, review: 0 }, [dayKey(2)]: { new: 1, review: 0 } });
+    ok(a === 3, '今天学了 → 今天也算一天', a + ' 天');
+    const b = await streakOf({ [dayKey(1)]: { new: 2, review: 0 }, [dayKey(2)]: { new: 1, review: 0 } });
+    ok(b === 2, '今天还没学 → 从昨天往前数，不算断', b + ' 天');
+    const c = await streakOf({ [dayKey(3)]: { new: 1, review: 0 } });
+    ok(c === 0, '昨天前天都空 → 真的断了', c + ' 天');
+    const d = await streakOf({ [dayKey(0)]: { new: 1, review: 0 } });
+    ok(d === 1, '只有今天 → 1 天', d + ' 天');
+  }
+
+  console.log('\n' + (bad ? 'RESULT: FAIL（' + bad + ' 项）' : 'RESULT: PASS'));
+  process.exit(bad ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });

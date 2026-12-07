@@ -29,7 +29,7 @@ run_node() {   # $1=脚本  $2=回显行数
   [ "$rc" = "0" ] || FAIL=1
 }
 
-line "== 1/13 数据自检（结构 + 音频 + 指纹 + 考试范围覆盖 + 点词表）=="
+line "== 1/14 数据自检（结构 + 音频 + 指纹 + 考试范围覆盖 + 点词表）=="
 if "$PY" tools/check_data.py; then :; else FAIL=1; fi
 # 语法例句点词用的词形表：覆盖率 / 切完拼回一字不差 / 体积
 out=$("$PY" tools/check_lex.py 2>&1); rc=$?
@@ -53,7 +53,7 @@ SERVED=0
 # 注意：Windows 版 curl 写 /dev/null 会报 rc=23（Write error），必须让 shell 重定向
 if curl -sf --noproxy '*' -m 3 "$BASE" > /dev/null 2>&1; then SERVED=1; fi
 
-line "== 2/13 视图回归（node + jsdom，不依赖浏览器）=="
+line "== 2/14 视图回归（node + jsdom，不依赖浏览器）=="
 if [ "$SERVED" = "1" ]; then
   run_node tools/jsdom_check.js 30
 else
@@ -62,25 +62,25 @@ else
   FAIL=1
 fi
 
-line "== 3/13 语法栏目交互（筛选 / 搜索 / 详情 / 音频 / 返回保持状态）=="
+line "== 3/14 语法栏目交互（筛选 / 搜索 / 详情 / 音频 / 返回保持状态）=="
 if [ "$SERVED" = "1" ]; then run_node tools/check_grammar.js 14; else echo "跳过（服务未启动）"; FAIL=1; fi
 
-line "== 4/13 语法背诵（入口 / 讲解卡 / 测验 / 反馈 / 进度落盘 / 单条测）=="
+line "== 4/14 语法背诵（入口 / 讲解卡 / 测验 / 反馈 / 进度落盘 / 单条测）=="
 if [ "$SERVED" = "1" ]; then run_node tools/check_gstudy.js 16; else echo "跳过（服务未启动）"; FAIL=1; fi
 
-line "== 5/13 学习记忆（进度落盘 / 重开还在 / 备份能合并回来）=="
+line "== 5/14 学习记忆（进度落盘 / 重开还在 / 备份能合并回来）=="
 if [ "$SERVED" = "1" ]; then run_node tools/check_persist.js 20; else echo "跳过（服务未启动）"; FAIL=1; fi
 
-line "== 6/13 学习记录（按天记 id / 回看 / 单独再练 / 只留 120 天）=="
+line "== 6/14 学习记录（按天记 id / 回看 / 单独再练 / 只留 120 天）=="
 if [ "$SERVED" = "1" ]; then run_node tools/check_history.js 12; else echo "跳过（服务未启动）"; FAIL=1; fi
 
-line "== 7/13 纯背模式（轻点翻面也记进度 / 重开不回头 / 开始背词不变成复习）=="
+line "== 7/14 纯背模式（轻点翻面也记进度 / 重开不回头 / 开始背词不变成复习）=="
 if [ "$SERVED" = "1" ]; then run_node tools/check_pure.js 12; else echo "跳过（服务未启动）"; FAIL=1; fi
 
-line "== 8/13 例句点词（单词例句点开查词 / 拼回不吞字 / 不误触朗读）=="
+line "== 8/14 例句点词（单词例句点开查词 / 拼回不吞字 / 不误触朗读）=="
 if [ "$SERVED" = "1" ]; then run_node tools/check_kw.js 16; else echo "跳过（服务未启动）"; FAIL=1; fi
 
-line "== 9/13 键盘方向键（逻辑 + 真实按键通路 · 含两侧翻页钮）=="
+line "== 9/14 键盘方向键（逻辑 + 真实按键通路 · 含两侧翻页钮）=="
 # 两套分工：jsdom 验逻辑（合成事件直接塞给监听器），真 Chrome 验通路
 # （CDP 打真实按键，才可能暴露「事件根本没到页面」这种焦点问题）。
 if [ "$SERVED" = "1" ]; then
@@ -88,13 +88,18 @@ if [ "$SERVED" = "1" ]; then
   run_node tools/check_keys_real.js 33
 else echo "跳过（服务未启动）"; FAIL=1; fi
 
-line "== 10/13 赞赏页（收款码缺失时的降级）=="
+line "== 10/14 赞赏页（收款码缺失时的降级）=="
 if [ "$SERVED" = "1" ]; then run_node tools/check_pay.js 12; else echo "跳过（服务未启动）"; FAIL=1; fi
 
-line "== 11/13 朗读（缺音频才念 / 被拦不念 / 关掉不念 / 有音频不念 / 翻面默认自动读）=="
+line "== 11/14 朗读（缺音频才念 / 被拦不念 / 关掉不念 / 有音频不念 / 翻面默认自动读）=="
 if [ "$SERVED" = "1" ]; then run_node tools/check_tts.js 34; else echo "跳过（服务未启动）"; FAIL=1; fi
 
-line "== 12/13 多设备布局（手机 / iPad / 桌面 · 触控目标 · 左右滑动）=="
+line "== 12/14 统计口径（生词本 / 错题 / 连续天数 与点进去的列表一致）=="
+# 首页的「生词本」和统计页的「错题在册」原来数的是全部词本，列表只列当前词本 ——
+# 换过词本的人看到「生词本 12」点进去 0 个。这里钉住三处数字同口径。
+if [ "$SERVED" = "1" ]; then run_node tools/check_stats.js 18; else echo "跳过（服务未启动）"; FAIL=1; fi
+
+line "== 13/14 多设备布局（手机 / iPad / 桌面 · 触控目标 · 左右滑动）=="
 # 这一段自己 spawn 无头 Chrome，不依赖已开的浏览器；截图落在 shots/resp-*.png
 if [ "$SERVED" = "1" ]; then
   out=$("$NODE" tools/check_layout.js 2>&1); rc=$?
@@ -105,7 +110,7 @@ else
 fi
 
 if [ "$QUICK" = "0" ]; then
-  line "== 13/13 音频体检（只报告，不修）=="
+  line "== 14/14 音频体检（只报告，不修）=="
   # --stale 按 mtime 找「数据改过、音频没跟上」的条目；数量为 0 就是全齐
   out=$(KR_CONC=8 "$PY" tools/audit_audio.py --stale --dry 2>&1); rc=$?
   printf '%s\n' "$out" | tail -6
