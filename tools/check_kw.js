@@ -67,6 +67,95 @@ const BASE = process.env.KR_BASE || 'http://127.0.0.1:8765/index.html';
     ok('能关掉词卡', q('#kwpop').hidden === true);
   }
 
+  // ---- 例句里不能有「点不动的字」 ----
+  // 用户报过这个：活用形不在词形表里（갔습니다 / 됐는데 / 큰），那段字就没有 .kw，
+  // 点上去一点反应都没有，看着像功能坏了。
+  console.log('\n== 例句里的死字 ==');
+  let hangul = 0, dead = 0;
+  const deadTxt = [];
+  boxes.forEach(el => {
+    const walk = n => {
+      if (n.nodeType === 3) {
+        const t = n.nodeValue || '';
+        const m = t.match(/[가-힣]/g);
+        if (!m) return;
+        hangul += m.length;
+        if (!n.parentElement || !n.parentElement.closest('.kw')) {
+          dead += m.length;
+          deadTxt.push(t.trim());
+        }
+      } else if (n.nodeType === 1 && !n.classList.contains('kw')) {
+        [...n.childNodes].forEach(walk);
+      }
+    };
+    [...el.childNodes].forEach(walk);
+  });
+  ok('没有点不动的谚文字', dead === 0,
+    dead ? dead + '/' + hangul + '：' + deadTxt.slice(0, 6).join(' ') : hangul + ' 字全部可点');
+
+  // ---- 每个片段点下去都要有内容（不能出现「点了没反应」）----
+  const allKw = qa('.ex-ko .kw');
+  let emptyN = 0;
+  const emptyTxt = [];
+  for (const el of allKw) {
+    el.click();
+    await wait(30);
+    const p = q('#kwpop');
+    const t = p && !p.hidden ? p.textContent.replace(/\s+/g, '') : '';
+    if (!t) { emptyN++; emptyTxt.push(el.dataset.kwform || el.textContent); }
+    else { const x = p.querySelector('.kwp-x'); if (x) x.click(); }
+  }
+  ok('每个词点下去都有内容', emptyN === 0,
+    emptyN ? '空 ' + emptyN + ' 个：' + emptyTxt.slice(0, 8).join(' ') : allKw.length + ' 个词全有反应');
+
+  // ---- 三种兜底：没收录 / 功能词 / 助词 ----
+  console.log('\n== 没收录的词也有出口 ==');
+  const mk = (lemma, form) => {
+    const b = doc.createElement('b');
+    b.className = 'kw';
+    if (lemma) b.dataset.kw = lemma;
+    else b.dataset.kw = '';
+    b.dataset.kwform = form;
+    b.textContent = form;
+    doc.body.appendChild(b);
+    return b;
+  };
+
+  const unkEl = qa('.ex-ko .kw').find(x => !x.dataset.kw) || mk('', '프로젝트');
+  unkEl.click();
+  await wait(120);
+  let pop3 = q('#kwpop');
+  let t3 = pop3 && !pop3.hidden ? pop3.textContent.replace(/\s+/g, ' ') : '';
+  ok('未收录片段有说明', !!t3, t3.trim().slice(0, 36));
+  const dictBtn = pop3 && !pop3.hidden ? pop3.querySelector('.kwp-dict') : null;
+  if (dictBtn) {
+    dictBtn.click();
+    await wait(420);
+    const inp = q('#dict-input');
+    ok('「在词典里查」带着词跳过去', !!inp && inp.value.length > 0, inp ? '查询词：' + inp.value : '没进词典');
+    await nav('dict/w0001');
+  } else {
+    ok('「在词典里查」带着词跳过去（这段是助词/词尾，无按钮）', /助词|词尾/.test(t3), t3.trim().slice(0, 30));
+  }
+
+  const fnEl = mk('이다', '이에요');
+  fnEl.click();
+  await wait(120);
+  const pop4 = q('#kwpop');
+  const t4 = pop4 && !pop4.hidden ? pop4.textContent : '';
+  ok('功能词（이다）给释义而不是空提示', /功能词/.test(t4) && !/暂时没有/.test(t4),
+    t4.replace(/\s+/g, ' ').trim().slice(0, 40));
+  fnEl.remove();
+
+  const partEl = mk('', '는');
+  partEl.click();
+  await wait(120);
+  const pop5 = q('#kwpop');
+  const t5 = pop5 && !pop5.hidden ? pop5.textContent : '';
+  ok('助词（는）说明是语法成分', /助词/.test(t5), t5.replace(/\s+/g, ' ').trim().slice(0, 40));
+  partEl.remove();
+  const x5 = q('#kwpop .kwp-x'); if (x5) x5.click();
+
   // ---- 背单词翻面后的例句 ----
   console.log('\n== 背单词例句 ==');
   await nav('home');
