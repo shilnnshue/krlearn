@@ -1,0 +1,233 @@
+/* tools/check_keys_real.js —— 方向键 / 翻页钮的**真实按键**回归
+ *
+ * 和 check_keys.js 的分工：
+ *   check_keys.js      jsdom，用 `new KeyboardEvent(...)` 派发合成事件 —— 验的是逻辑；
+ *   check_keys_real.js 真 Chrome + CDP `Input.dispatchKeyEvent` —— 验的是整条事件通路。
+ *
+ * 为什么要两套：用户两次报「键盘用不了」，而 jsdom 一直是绿的。
+ * 合成事件直接塞给 document 的监听器，绕过了「按键到底有没有送到页面」
+ * 这一段；真实按键会经过浏览器、焦点、命中测试，才可能暴露问题。
+ * 这次就是靠它确认了「代码没问题、是焦点没进来」。
+ *
+ * 自带无头 Chrome（自己 spawn、跑完自己 kill），不依赖已开的浏览器。
+ *
+ *   node tools/check_keys_real.js
+ *   KR_BASE=https://shilnnshue.github.io/krlearn/ node tools/check_keys_real.js
+ */
+const fs = require('fs');
+const path = require('path');
+const http = require('http');
+const { spawn } = require('child_process');
+
+const BASE = process.env.KR_BASE || 'http://127.0.0.1:8765/index.html';
+const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const PORT = +(process.env.CDP_PORT || 9347);
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let FAIL = 0;
+const ok = (cond, msg, extra) => {
+  if (cond) console.log('  ✓ ' + msg + (extra ? '：' + extra : ''));
+  else { console.log('  ✗ ' + msg + (extra ? '：' + extra : '')); FAIL = 1; }
+};
+
+function req(p, method = 'GET') {
+  return new Promise((res, rej) => {
+    const r = http.request({ host: '127.0.0.1', port: PORT, path: p, method }, resp => {
+      let d = ''; resp.on('data', c => d += c); resp.on('end', () => res(d));
+    });
+    r.on('error', rej);
+    r.setTimeout(2000, () => r.destroy(new Error('timeout')));
+    r.end();
+  });
+}
+async function waitPort(ms) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    try { await req('/json/version'); return true; } catch (e) { await sleep(250); }
+  }
+  return false;
+}
+class CDP {
+  constructor(ws) { this.ws = ws; this.id = 0; this.pending = new Map(); }
+  static async connect(u) {
+    const ws = new WebSocket(u);
+    await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+    const c = new CDP(ws);
+    ws.onmessage = e => {
+      const m = JSON.parse(e.data);
+      if (m.id && c.pending.has(m.id)) {
+        const { res, rej } = c.pending.get(m.id);
+        c.pending.delete(m.id);
+        m.error ? rej(new Error(JSON.stringify(m.error))) : res(m.result);
+      }
+    };
+    return c;
+  }
+  send(method, params) {
+    const id = ++this.id;
+    return new Promise((res, rej) => {
+      this.pending.set(id, { res, rej });
+      this.ws.send(JSON.stringify({ id, method, params: params || {} }));
+    });
+  }
+}
+
+(async () => {
+  if (!fs.existsSync(CHROME)) { console.error('找不到 Chrome：' + CHROME); process.exit(1); }
+
+  const env = { ...process.env };
+  ['http_proxy', 'https_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'all_proxy', 'ALL_PROXY'].forEach(k => delete env[k]);
+  const chrome = spawn(CHROME, [
+    '--headless=new', '--disable-gpu', '--no-sandbox', '--hide-scrollbars',
+    '--remote-debugging-port=' + PORT,
+    '--user-data-dir=' + path.join(process.env.TEMP || 'C:/Windows/Temp', 'cb_keys_real'),
+    'about:blank'
+  ], { env, stdio: 'ignore' });
+  const cleanup = () => { try { spawn('taskkill', ['/PID', String(chrome.pid), '/T', '/F'], { stdio: 'ignore' }); } catch (e) {} };
+  process.on('exit', cleanup);
+
+  let cdp = null;
+  try {
+    if (!await waitPort(15000)) throw new Error('Chrome 调试端口没起来');
+    const target = JSON.parse(await req('/json/new?about:blank', 'PUT'));
+    cdp = await CDP.connect(target.webSocketDebuggerUrl);
+    await cdp.send('Page.enable');
+    await cdp.send('Runtime.enable');
+    await cdp.send('Network.enable');
+    await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+
+    const ev = async expr => {
+      const r = await cdp.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
+      if (r.exceptionDetails) throw new Error(((r.exceptionDetails.exception || {}).description || 'eval error').split('\n')[0]);
+      return r.result.value;
+    };
+    const hash = () => ev('location.hash || ""');
+
+    /* 真实按键：rawKeyDown + keyUp。不带 char 事件（方向键不产生字符），
+       这跟人手按键在页面看来是一回事。 */
+    const press = async (key, vk) => {
+      const params = { key, code: key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk };
+      await cdp.send('Input.dispatchKeyEvent', Object.assign({ type: 'rawKeyDown' }, params));
+      await cdp.send('Input.dispatchKeyEvent', Object.assign({ type: 'keyUp' }, params));
+      await sleep(360);
+    };
+    const right = () => press('ArrowRight', 39);
+    const left = () => press('ArrowLeft', 37);
+
+    console.log('\n\033[1m== 真实按键通路（' + BASE + '）==\033[0m');
+    await cdp.send('Page.navigate', { url: BASE });
+    await sleep(1200);
+    /* 过注册闸门：像老用户一样写一个本机会话（token=local → 不连云端） */
+    await ev(`(() => { try { localStorage.clear();
+      localStorage.setItem('krlearn.sess', JSON.stringify({ u: 'selftest', token: 'local', created: Date.now() }));
+    } catch (e) {} })()`);
+    await cdp.send('Page.reload');
+    const t0 = Date.now();
+    while (Date.now() - t0 < 15000) {
+      if (await ev(`!!document.querySelector('.stat2')`)) break;
+      await sleep(200);
+    }
+
+    ok(await ev(`!!document.querySelector('.stat2')`), '首页渲染出来了');
+
+    /* ① 栏目切换 */
+    await right();
+    ok((await hash()) === '#alpha', '真实 → 从首页切到字母表', await hash());
+    await right();
+    ok((await hash()) === '#dict', '→ 再到词典', await hash());
+    await left();
+    await left();
+    ok((await hash()) === '#home', '← 连按两次回首页', await hash());
+    await left();
+    ok((await hash()) === '#home', '首页再按 ← 不动', await hash());
+
+    /* ② 子页返回 */
+    await ev(`location.hash = '#dict/w0001'`);
+    await sleep(420);
+    await left();
+    ok((await hash()) === '#dict', '详情页 ← 回词典列表', await hash());
+
+    /* ③ 输入框里不接管（真实按键最容易在这里翻车：光标要能走） */
+    await ev(`(() => { const i = document.querySelector('#dict-input'); if (i) i.focus(); return 1; })()`);
+    await right();
+    ok((await hash()) === '#dict', '搜索框里按 → 不切栏目', await hash());
+    await ev(`(() => { const i = document.querySelector('#dict-input'); if (i) i.blur(); return 1; })()`);
+
+    /* ④ 学习层：→ 翻面（浮层最容易把焦点吃掉 / 或者事件被浮层拦掉） */
+    await ev(`location.hash = '#home'`);
+    await sleep(400);
+    await ev(`(() => { const b = document.querySelector('[data-act="start"]'); if (b) b.click(); return !!b; })()`);
+    await sleep(700);
+    ok(await ev(`getComputedStyle(document.querySelector('#study-wrap')).display !== 'none'`), '背词层打开了');
+    await right();
+    ok(await ev(`!!document.querySelector('#study-wrap [data-act="known"]')`), '背词正面按 → 翻到释义面');
+    await left();
+    /* 注意：这里不能用含反斜杠的正则写在模板字符串里 —— 模板字面量会把 \s、\d
+       当成无效转义直接吞掉，页面里拿到的是 `/s+/` 这种坏正则，报
+       "Invalid regular expression"。用字符集写法绕开。 */
+    const stepTxt = await ev(`((document.querySelector('#study-wrap .study-top')||{}).textContent||'').replace(/[^0-9/]/g,'')`);
+    ok(/^2\//.test(stepTxt), '背面按 ← 记作不认识并进位', stepTxt);
+    await ev(`(() => { const b = document.querySelector('#study-wrap [data-ses="close"]'); if (b) b.click(); return !!b; })()`);
+    await sleep(400);
+
+    /* ⑤ 鼠标兜底：两侧翻页钮（键盘焦点拿不到时唯一的出口） */
+    console.log('\n\033[1m== 两侧翻页钮 ==\033[0m');
+    await ev(`location.hash = '#home'`);
+    await sleep(400);
+    ok(await ev(`!!document.querySelector('.pager-btn[data-pager="1"]')`), '桌面端挂了翻页钮');
+
+    /* 首页：只剩「下一栏」。这里最容易出坑 —— 用 flex + space-between 摆两颗时，
+       另一颗一藏，剩下的会被挤到 flex-start，箭头挂左边缘，方向就读反了。
+       所以「只剩一颗」这一态必须单独量位置。 */
+    const posHome = await ev(`(() => {
+      const n = document.querySelector('.pager-btn[data-pager="1"]');
+      const p = document.querySelector('.pager-btn[data-pager="-1"]');
+      return { nx: Math.round(n.getBoundingClientRect().left), nw: innerWidth,
+               nHide: n.classList.contains('hide'), pHide: p.classList.contains('hide') };
+    })()`);
+    ok(posHome.pHide && !posHome.nHide, '首页只显示「下一栏」',
+      'prev ' + (posHome.pHide ? '隐藏' : '显示') + ' / next ' + (posHome.nHide ? '隐藏' : '显示'));
+    ok(posHome.nx > posHome.nw / 2, '只剩一颗时它仍在右半边',
+      'x=' + posHome.nx + ' / 宽 ' + posHome.nw);
+
+    await ev(`document.querySelector('.pager-btn[data-pager="1"]').click()`);
+    await sleep(400);
+    ok((await hash()) === '#alpha', '点右钮 → 字母表', await hash());
+
+    /* 字母栏：两颗都在，这时量位置才有意义 */
+    const posMid = await ev(`(() => {
+      const n = document.querySelector('.pager-btn[data-pager="1"]');
+      const p = document.querySelector('.pager-btn[data-pager="-1"]');
+      const rn = n.getBoundingClientRect(), rp = p.getBoundingClientRect();
+      return { nx: Math.round(rn.left), px: Math.round(rp.left), nw: innerWidth,
+               nHide: n.classList.contains('hide'), pHide: p.classList.contains('hide') };
+    })()`);
+    ok(!posMid.nHide && !posMid.pHide, '字母栏两颗都在');
+    ok(posMid.px < posMid.nw / 2 && posMid.px + 34 < posMid.nw / 2, '「上一栏」贴左边缘', 'x=' + posMid.px);
+    ok(posMid.nx > posMid.nw / 2, '「下一栏」贴右边缘', 'x=' + posMid.nx);
+
+    await ev(`document.querySelector('.pager-btn[data-pager="-1"]').click()`);
+    await sleep(400);
+    ok((await hash()) === '#home', '点左钮 → 回首页', await hash());
+
+    /* ⑥ 学习层里不能挡卡片 */
+    await ev(`(() => { const b = document.querySelector('[data-act="start"]'); if (b) b.click(); return !!b; })()`);
+    await sleep(700);
+    ok(await ev(`getComputedStyle(document.querySelector('.pager')).display === 'none'`), '背词打开时翻页钮隐藏');
+    await ev(`(() => { const b = document.querySelector('#study-wrap [data-ses="close"]'); if (b) b.click(); return !!b; })()`);
+    await sleep(300);
+
+    const errs = await ev(`JSON.stringify(window.__errs || [])`);
+    ok(errs === '[]', '全程没有 JS 报错', errs);
+
+    console.log('\nRESULT: ' + (FAIL ? 'FAIL' : 'PASS'));
+  } catch (e) {
+    console.error('崩溃：' + e.message);
+    FAIL = 1;
+  } finally {
+    try { cdp && cdp.ws.close(); } catch (e) {}
+    cleanup();
+  }
+  process.exit(FAIL ? 1 : 0);
+})();

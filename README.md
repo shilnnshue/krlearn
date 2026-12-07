@@ -365,7 +365,8 @@ krlearn/
     ├── check_tts.js      # 朗读兜底回归（缺音频才念 / 被拦不念 / 关掉不念 / 有音频不念）
     ├── crop_pay.py       # 从微信/支付宝导出的长图里裁出二维码白卡
     ├── shot.js           # CDP 截图工具（配无头 Chrome，验收页面用）
-    ├── check_keys.js     # 键盘回归（← → 切栏目 / 子页返回 / 翻面 / 上一题下一题）
+    ├── check_keys.js     # 键盘回归（jsdom：← → 切栏目 / 子页返回 / 翻面 / 上一题下一题）
+    ├── check_keys_real.js # 同一套键盘断言，但用真 Chrome + CDP 打真实按键（验事件通路，不只验逻辑）
     ├── check_all.sh      # 一条命令跑完：数据 + 视图 + 语法 + 点词 + 键盘 + 赞赏 + 朗读兜底 + 音频
     ├── jsdom_check.js    # 无浏览器时的视图回归（node + jsdom）
     ├── shot.js / shot_flow.js / _run_flow.sh  # CDP 截图验收（需要浏览器）
