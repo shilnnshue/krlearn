@@ -118,6 +118,25 @@ const BASE = process.env.KR_BASE || 'http://127.0.0.1:8765/index.html';
   const backBtn = q('#study-wrap [data-ses="close"]');
   if (backBtn) { backBtn.click(); await wait(300); }
 
+  // ---- 纯背模式正面没有「不认识」按钮 ----
+  // 这种「当前阶段没有对应动作」的情况最危险：如果方向键直接掉到栏目切换，
+  // 浮层还盖着、底下页面已经被换掉，等于把人踢出去。
+  console.log('\n== 纯背（没有对应动作时不能乱跳）==');
+  await nav('home');
+  const pureBtn = q('[data-act="pure"]');
+  if (!pureBtn) { ok('首页有「纯背模式」', false); }
+  else {
+    pureBtn.click();
+    await wait(520);
+    ok('进入纯背，停在正面', !!q('#study-wrap [data-act="flip"]'));
+    await key('ArrowLeft');
+    ok('纯背正面按 ← 不切栏目', hash() === 'home', '#' + hash());
+    await key('ArrowRight');
+    ok('纯背正面按 → 翻面', !!q('#study-wrap [data-act="next-pure"]'));
+    const pClose = q('#study-wrap [data-ses="close"]');
+    if (pClose) { pClose.click(); await wait(280); }
+  }
+
   // ---- ④ 答题：→ 是下一题 ----
   console.log('\n== 答题（← 上一题 / → 下一题）==');
   await nav('home');
@@ -142,6 +161,27 @@ const BASE = process.env.KR_BASE || 'http://127.0.0.1:8765/index.html';
     ok('没有 JS 报错', errs.length === 0, errs.slice(0, 2).join(' | '));
     const close = q('#study-wrap [data-ses="close"]');
     if (close) { close.click(); await wait(260); }
+  }
+
+  // ---- ⑤ 语法背诵：共用 #study-wrap，但按钮是 data-g ----
+  console.log('\n== 语法背诵 ==');
+  await nav('grammar');
+  const gs = q('[data-gstart]');
+  if (!gs) { ok('语法页有背诵入口', false); }
+  else {
+    gs.click();
+    await wait(520);
+    ok('进入语法背诵，停在正面', !!q('#study-wrap [data-g="flip"]'), '第 ' + step() + ' 条');
+    await key('ArrowRight');
+    ok('→ 翻到讲解页', !!q('#study-wrap [data-g="known"]'));
+    const g1 = step();
+    await key('ArrowLeft');
+    const g2 = step();
+    ok('← 记作「还没记住」并进下一条', g2 === g1 + 1 && !!q('#study-wrap [data-g="flip"]'), g1 + ' → ' + g2);
+    // 最关键的一条：语法背诵里按方向键不能把底下的栏目换掉（浮层还盖着）
+    ok('背语法时方向键不切栏目', hash() === 'grammar', '#' + hash());
+    const gClose = q('#study-wrap [data-g="close"]');
+    if (gClose) { gClose.click(); await wait(300); }
   }
 
   // ---- 提示文案两套都得在 ----

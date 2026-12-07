@@ -3933,6 +3933,9 @@ function swipeTargetOf(dir) {   // dir: 1 = 手指向右（回上一屏），-1 
 }
 
 function studySwipeActs(byArrow) {
+  // 语法背诵跟单词背词共用 #study-wrap 这套外壳，动作表却不一样（按钮叫 data-g），
+  // 先分流出去，否则语法里滑动 / 方向键全都没反应。
+  if (typeof GSes !== 'undefined' && GSes.on) return gStudyActs(byArrow);
   if (!Ses.on) return null;
   const box = $('#study-wrap');
   const un = box.querySelector('[data-act="unknown"]');
@@ -3956,6 +3959,25 @@ function studySwipeActs(byArrow) {
   if (Ses.phase === 'quick') {
     const kn = box.querySelector('[data-act="known-fast"]');
     return kn ? { l: L, r: () => kn.click() } : null;
+  }
+  return null;
+}
+
+/* 语法背诵的动作表。按钮走 data-g，跟单词那边不是一套：
+   正面只有「看讲解」，背面是「还没记住 / 记住了，测一下」。
+   测验页没有上一题下一题（答完才出下一题），返回 null 让方向键什么都不做。 */
+function gStudyActs(byArrow) {
+  if (typeof GSes === 'undefined' || !GSes.on) return null;
+  const box = $('#study-wrap');
+  const pick = sel => { const b = box.querySelector(sel); return b ? () => b.click() : null; };
+  if (GSes.phase === 'front') {
+    const fl = pick('[data-g="flip"]');
+    return fl ? { l: null, r: fl } : null;      // 正面没有「还没记住」，左滑/← 不接管
+  }
+  if (GSes.phase === 'back') {
+    const kn = pick('[data-g="known"]');
+    const ag = pick('[data-g="again"]');
+    return kn ? { l: ag, r: kn } : null;
   }
   return null;
 }
@@ -4172,10 +4194,16 @@ async function boot() {
        主栏目之间切上/下一栏，子页 ← 回上一级；背词/答题里按当前阶段走。 */
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       const right = e.key === 'ArrowRight';
-      if (Ses.on) {
-        const acts = studySwipeActs(true);
+      // 学习层（单词背词 / 语法背诵）打开时，方向键只做学习动作。
+      // 当前阶段没有对应动作（纯背正面、结算页、语法测验）就吞掉、什么都不做 ——
+      // 绝不能掉到下面的栏目切换去：浮层还盖着，底下页面被换掉等于把人踢出去。
+      const gOn = typeof GSes !== 'undefined' && GSes.on;
+      if (Ses.on || gOn) {
+        const acts = Ses.on ? studySwipeActs(true) : gStudyActs(true);
         const fn = acts && (right ? acts.r : acts.l);
-        if (fn) { e.preventDefault(); kwPopHide(); fn(); return; }
+        e.preventDefault();
+        if (fn) { kwPopHide(); fn(); }
+        return;
       }
       // 栏目顺序是「首页→字母→词典→语法→设置」，→ 往后走 = 下一栏
       const t = swipeTargetOf(right ? -1 : 1);
