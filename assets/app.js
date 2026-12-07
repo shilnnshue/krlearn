@@ -1004,8 +1004,12 @@ function viewHome() {
     const rp = resumePoint();
     if (!rp) return '';
     const n = rp.ids.length - rp.i;
+    /* 续上之后是哪种卡要能一眼看出来：纯背、自评、经典这三种卡片长得不一样，
+       只说「上次背词」的话，点进去容易被突然出现的自评卡弄懵。 */
+    const rk = rp.g ? '背语法'
+      : (rp.kind === 'pure' ? '纯背' : (rp.kind === 'quick' ? '自评' : '背词'));
     return `<button class="btn btn-ghost btn-block resume-btn" data-act="resume">
-      上次${rp.g ? '背语法' : '背词'}到第 ${rp.i} 个 · 还剩 ${n} 个，接着来 ›
+      上次${rk}到第 ${rp.i} 个 · 还剩 ${n} 个，接着来 ›
     </button>`;
   })()}
 
@@ -1093,6 +1097,7 @@ function startSession(kind, list, startAt) {
   if (typeof GSes !== 'undefined' && GSes.on) GSes.on = false;   // 别两层会话叠在一起
   const mode = DB.settings.mode;
   const resumeIn = kind === 'resume';     // kind 会被还原成纯背/经典，先记一笔
+  let st0 = null, miss0 = null;           // 续学时要接上上一段的统计和错题
   let q = [];
   if (kind === 'resume') {
     // 断点续学：队列顺序不能打乱，否则「第几张」就对不上了。
@@ -1114,6 +1119,8 @@ function startSession(kind, list, startAt) {
        nextCard() 认不出 'pure'，会按经典模式出四选一 —— 明明是纯背，续上却变成测验。 */
     const sk = (DB.sess && DB.sess.kind) || 'new';
     if (sk !== 'test' && sk !== 'resume') kind = sk;
+    st0 = (DB.sess && DB.sess.stats) || null;
+    miss0 = (DB.sess && DB.sess.miss) || null;
   }
   else if (kind === 'hist') {
     // 学习记录页「把这天的词再练一遍」：按给定 id 出题，顺序打乱
@@ -1151,10 +1158,18 @@ function startSession(kind, list, startAt) {
   Object.assign(Ses, {
     on: true, queue: q.map(w => w.id), i: Math.max(0, startAt || 0), kind,
     /* selfN / quizN 分开数：一个是「你自己说记不记得」，一个是「这道题答对没有」。
-       结算页那套「正确率」只对后者成立，混着数就会把自评说成考试成绩。 */
-    stats: { right: 0, wrong: 0, selfN: 0, quizN: 0 },
+       结算页那套「正确率」只对后者成立，混着数就会把自评说成考试成绩。
+       续学时这几个数从断点里接上，否则结算页只认最后这一段。 */
+    stats: {
+      right: st0 ? st0.right | 0 : 0,
+      wrong: st0 ? st0.wrong | 0 : 0,
+      selfN: st0 ? st0.selfN | 0 : 0,
+      quizN: st0 ? st0.quizN | 0 : 0,
+      newN: st0 ? st0.newN | 0 : 0,
+      revN: st0 ? st0.revN | 0 : 0,
+    },
     phase: '', cur: null, quiz: null, marked: false,
-    rec: {}, quizOf: {}, stamp: 0, miss: []
+    rec: {}, quizOf: {}, stamp: 0, miss: miss0 ? miss0.slice() : []
   });
   $('#study-wrap').style.display = 'flex';
   nextCard();
@@ -1188,7 +1203,18 @@ function saveSessionPoint() {
   if (on.i >= on.queue.length) { clearSessionPoint(); return; }
   DB.sess = {
     day: todayStr(), g: on === GSes ? 1 : 0, kind: on.kind,
-    level: on.level || null, ids: on.queue.slice(), i: on.i, ts: Date.now()
+    level: on.level || null, ids: on.queue.slice(), i: on.i, ts: Date.now(),
+    /* 续上之后结算页要数「整轮」的量，不能只数剩下这一段 ——
+       只存队列和下标的话，背到第 6 个关掉、续着走完 20 个，
+       结算页会说「这一轮 14 个」，可进度条明明是 20/20。
+       错题（miss / gwrong）同理：不带上，续学后「只练这次错的」会漏人。 */
+    stats: on.stats ? {
+      right: on.stats.right | 0, wrong: on.stats.wrong | 0,
+      selfN: on.stats.selfN | 0, quizN: on.stats.quizN | 0,
+      newN: on.stats.newN | 0, revN: on.stats.revN | 0,
+    } : null,
+    miss: (on.miss || []).slice(0, 80),
+    gwrong: (on.gwrong || []).slice(0, 80),
   };
   save();
 }
@@ -2791,7 +2817,8 @@ const G_NEW_BATCH = 20;        // 一次最多推进多少条新语法
 
 const GSes = {
   on: false, queue: [], i: 0, phase: '', cur: null, quiz: null,
-  rec: {}, quizOf: {}, stats: null, kind: '', stamp: 0
+  rec: {}, quizOf: {}, stats: null, kind: '', stamp: 0,
+  gwrong: []      // 这一轮错过的语法 id（续学时从断点接上，结算页「这一轮错了 N 条」才准）
 };
 
 function gProgOf(gid) { return (DB.gprog && DB.gprog[gid]) || null; }
@@ -2867,10 +2894,16 @@ function startGram(kind, level, list, startAt) {
   // 单词会话和语法会话共用一层外壳，开一个必须收另一个
   if (Ses.on) { Ses.on = false; }
   audioStop();
+  /* 续学：统计和这一轮错过的条目都从断点接上，
+     否则结算页只数「续上之后」这一段（20 条的轮次会说成 14 条）。 */
+  const st0 = kind === 'resume' ? ((DB.sess && DB.sess.stats) || null) : null;
+  const gw0 = kind === 'resume' ? ((DB.sess && DB.sess.gwrong) || null) : null;
   Object.assign(GSes, {
     on: true, kind, level: level || null, queue: qids, i: Math.max(0, startAt || 0),
     phase: '', cur: null,
-    quiz: null, rec: {}, quizOf: {}, stats: { right: 0, wrong: 0 }, stamp: 0
+    quiz: null, rec: {}, quizOf: {},
+    stats: { right: st0 ? st0.right | 0 : 0, wrong: st0 ? st0.wrong | 0 : 0 },
+    gwrong: gw0 ? gw0.slice() : [], stamp: 0
   });
   $('#study-wrap').style.display = 'flex';
   gNext();
@@ -3084,6 +3117,7 @@ function gPick(btn) {
   opts.forEach(o => { if (!o.classList.contains('right') && !o.classList.contains('wrong')) o.classList.add('dim'); });
 
   GSes.rec[GSes.i] = { quiz: q, correct, picked: btn.dataset.gopt };
+  if (!correct) { noteGWrong(g.id); }
   if (correct) GSes.stats.right++; else GSes.stats.wrong++;
   const before = gProgOf(g.id);
   const isFirst = !before || before.state === ST.New;
@@ -3113,9 +3147,22 @@ function gPick(btn) {
 }
 
 /* 这一轮答错的语法。rec 是按题号存的，题号回指 queue 里的 id；
-   「还没记住」那条分支记的是 quiz=null、correct=false，同样算错，所以不能只看 rec.quiz。 */
+   「还没记住」那条分支记的是 quiz=null、correct=false，同样算错，所以不能只看 rec.quiz。
+   另外错题 id 单独记一份（rec 续学会清空），断点里也带上 ——
+   不然续学之后结算页的「这一轮错了 N 条」只剩后一半。 */
+function noteGWrong(gid) {
+  if (!gid) return;
+  GSes.gwrong = GSes.gwrong || [];
+  if (GSes.gwrong.indexOf(gid) < 0) GSes.gwrong.push(gid);
+}
+
 function gWrongList() {
   const out = [];
+  /* 续学接上的那些先放进来 —— 它们这一轮确实错过，只是发生在关页面之前 */
+  (GSes.gwrong || []).forEach(id => {
+    const g = grammarAll().find(x => x.id === id);
+    if (g && !out.some(x => x.id === id)) out.push(g);
+  });
   Object.keys(GSes.rec).forEach(k => {
     const r = GSes.rec[k];
     if (!r || r.correct !== false) return;
@@ -3181,6 +3228,7 @@ function bindGram() {
         // 「还没记住」：判一次 Again，直接进下一题，不再考
         gGrade(GSes.cur.id, R.Again);
         GSes.stats.wrong++;
+        noteGWrong(GSes.cur.id);
         GSes.rec[GSes.i] = { quiz: null, correct: false, picked: null };
         GSes.i++; gNext(); return;
       }

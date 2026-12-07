@@ -198,6 +198,25 @@ const boot = async (seed, bak) => {
       after.sess ? ('第 ' + after.sess.i + ' 个') : '被清掉了');
     const rb2 = q2('[data-act="resume"]');
     ok('关掉后首页还能「接着来」', !!rb2, rb2 ? rb2.textContent.replace(/\s+/g, ' ').trim() : '无');
+
+    /* 续学的结算页要数**整轮**：先答了 2 张、续上再答 18 张。
+       只存队列和下标的话，结算页会说「14 个」，可进度条明明是 20/20。 */
+    if (rb2) {
+      rb2.click();
+      await wait2(650);
+      for (let i = 0; i < 90; i++) {
+        const t = (q2('#study-wrap .study-body') || {}).textContent || '';
+        if (/完成/.test(t) && /标了/.test(t)) break;
+        const kb = q2('[data-act="known-fast"]');
+        if (kb) kb.click();
+        await wait2(150);
+      }
+      const bigEl = q2('#study-wrap .study-body div[style*="font-size:54px"]');
+      ok('续学之后结算页数的是整轮', !!bigEl && bigEl.textContent.trim() === '20',
+        (bigEl ? bigEl.textContent.trim() : '无') + ' / 20');
+      const cf2 = q2('#study-wrap .study-body [data-ses="close"]');
+      if (cf2) { cf2.click(); await wait2(300); }
+    }
   }
   ok('第四轮没有 JS 报错', s2.errs.length === 0, s2.errs.slice(0, 2).join(' | '));
   w2.close();
@@ -264,6 +283,72 @@ const boot = async (seed, bak) => {
   }
   ok('第七轮没有 JS 报错', s5.errs.length === 0, s5.errs.slice(0, 2).join(' | '));
   w5.close();
+
+  // ---------- 第八轮：语法背到一半关掉，续上要接上统计 ----------
+  // 语法会话走的是 GSes，断点里也得带上 stats / gwrong ——
+  // 只存队列和下标的话，续上走完 20 条，结算页会说「16 题」。
+  console.log('\n== 第八轮：语法续学（结算页数整轮）==');
+  let s6 = await boot(null);
+  let w6 = s6.win, q6 = s6.q, wait6 = s6.wait;
+  const nav6 = async h => {
+    w6.location.hash = '#' + h;
+    w6.dispatchEvent(new w6.Event('hashchange'));
+    await wait6(400);
+  };
+  await nav6('grammar');
+  const gsBtn = q6('[data-gstart]');
+  ok('语法页有背诵入口', !!gsBtn);
+  if (gsBtn) {
+    gsBtn.click();
+    await wait6(700);
+    for (let k = 0; k < 3; k++) {
+      const fl = q6('#study-wrap [data-g="flip"]');
+      if (fl) { fl.click(); await wait6(280); }
+      const kn = q6('#study-wrap [data-g="known"]');
+      if (kn) { kn.click(); await wait6(320); }
+      const op = q6('#study-wrap [data-gopt]');
+      if (op) { op.click(); await wait6(320); }
+      const nx = q6('#study-wrap [data-g="next"]');
+      if (nx) { nx.click(); await wait6(320); }
+    }
+    const mid6 = JSON.parse(w6.localStorage.getItem(SKEY) || '{}');
+    ok('语法断点记了统计', !!(mid6.sess && mid6.sess.g === 1 && mid6.sess.stats),
+      mid6.sess ? ('第 ' + mid6.sess.i + ' 条 · 答对 ' + ((mid6.sess.stats || {}).right | 0)) : '无');
+    const gc = q6('#study-wrap [data-g="close"]');
+    if (gc) { gc.click(); await wait6(400); }
+    w6.close();
+
+    s6 = await boot(JSON.stringify(mid6));
+    w6 = s6.win; q6 = s6.q; wait6 = s6.wait;
+    const rb6 = q6('[data-act="resume"]');
+    ok('语法也能「接着来」', !!rb6, rb6 ? rb6.textContent.replace(/\s+/g, ' ').trim() : '无');
+    if (rb6) {
+      rb6.click();
+      await wait6(700);
+      for (let i = 0; i < 260; i++) {
+        const t = (q6('#study-wrap .study-body') || {}).textContent || '';
+        if (/本次题数/.test(t)) break;
+        /* 顺序要紧：答完之后选项还在（只是 locked），「下一题」必须排在选项前面，
+           否则会对着已锁的选项反复点，原地打转。 */
+        const nx = q6('#study-wrap [data-g="next"]');
+        if (nx) { nx.click(); await wait6(190); continue; }
+        const fl = q6('#study-wrap [data-g="flip"]');
+        if (fl) { fl.click(); await wait6(170); continue; }
+        const kn = q6('#study-wrap [data-g="known"]');
+        if (kn) { kn.click(); await wait6(190); continue; }
+        const op = q6('#study-wrap [data-gopt]');
+        if (op) { op.click(); await wait6(190); continue; }
+        await wait6(140);
+      }
+      const cells = [...s6.doc.querySelectorAll('#study-wrap .stat-grid .sg .n')].map(x => x.textContent.trim());
+      const grest = (q6('#study-wrap .study-body') || {}).textContent || '';
+      ok('语法续学结算也是整轮 20 题', cells[0] === '20', cells.join(' / ') + ' ｜ ' + grest.replace(/\s+/g, ' ').slice(0, 70));
+      ok('语法续学的错题回顾也在', /这一轮错了/.test(grest) || cells[2] === '0',
+        cells[2] === '0' ? '这一轮没答错' : '有错题回顾');
+    }
+  }
+  ok('第八轮没有 JS 报错', s6.errs.length === 0, s6.errs.slice(0, 2).join(' | '));
+  w6.close();
 
   console.log('\n' + (bad ? ('✗ ' + bad + ' 条不通过') : '✓ 学习记忆全部通过'));
   process.exit(bad ? 1 : 0);

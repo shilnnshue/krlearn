@@ -69,7 +69,7 @@ line "== 4/13 语法背诵（入口 / 讲解卡 / 测验 / 反馈 / 进度落盘
 if [ "$SERVED" = "1" ]; then run_node tools/check_gstudy.js 16; else echo "跳过（服务未启动）"; FAIL=1; fi
 
 line "== 5/13 学习记忆（进度落盘 / 重开还在 / 备份能合并回来）=="
-if [ "$SERVED" = "1" ]; then run_node tools/check_persist.js 12; else echo "跳过（服务未启动）"; FAIL=1; fi
+if [ "$SERVED" = "1" ]; then run_node tools/check_persist.js 20; else echo "跳过（服务未启动）"; FAIL=1; fi
 
 line "== 6/13 学习记录（按天记 id / 回看 / 单独再练 / 只留 120 天）=="
 if [ "$SERVED" = "1" ]; then run_node tools/check_history.js 12; else echo "跳过（服务未启动）"; FAIL=1; fi
