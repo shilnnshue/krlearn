@@ -1235,11 +1235,12 @@ input { font-family: inherit; font-size: inherit; }
    不要摆一个点了没反应的死钮（那正是这次要修的病）。 */
 .pager {
   position: fixed; inset: 0; z-index: 40;
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 0 8px; pointer-events: none;   /* 整层不吃点击，只有按钮吃 */
+  pointer-events: none;                    /* 整层不吃点击，只有按钮吃 */
 }
 .pager.hide { display: none; }
 .pager-btn {
+  position: absolute; top: 50%;
+  transform: translateY(-50%);
   pointer-events: auto;
   display: flex; align-items: center; justify-content: center;
   width: 34px; height: 34px; border-radius: 50%;
@@ -1250,8 +1251,12 @@ input { font-family: inherit; font-size: inherit; }
   -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
   transition: color .16s, border-color .16s, transform .16s, opacity .16s;
 }
+/* 各自钉死左右侧。原来的 flex + space-between 有个坑：只剩一颗钮时
+   它被挤到 flex-start，于是「下一栏」的箭头挂在左边，读起来像「上一栏」。 */
+.pager-btn[data-pager="-1"] { left: 10px; }
+.pager-btn[data-pager="1"] { right: 10px; }
 .pager-btn:hover { color: var(--accent); border-color: var(--accent); opacity: 1; }
-.pager-btn:active { transform: scale(.94); }
+.pager-btn:active { transform: translateY(-50%) scale(.94); }
 .pager-btn.hide { display: none; }
 /* 窄屏（多半是手机 / 分屏）交回给滑动，别在内容边上挂两个圆钮 */
 @media (max-width: 620px) { .pager { display: none; } }
