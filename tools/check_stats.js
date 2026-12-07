@@ -9,7 +9,7 @@
 //
 // 用法：node tools/check_stats.js（需要本地服务跑在 8765）
 const { JSDOM, VirtualConsole } = require('jsdom');
-const BASE = 'http://127.0.0.1:8765/index.html';
+const BASE = process.env.KR_BASE || 'http://127.0.0.1:8765/index.html';
 const SKEY = 'krlearn.v1';
 
 const boot = async (seed) => {
