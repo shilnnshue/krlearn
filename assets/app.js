@@ -3878,12 +3878,18 @@ function doImport(file) {
 ============================================================ */
 const TAB_SEQ = ['home', 'alpha', 'dict', 'grammar', 'settings'];
 const HAS_TOUCH = (() => {
-  /* 只认「主要输入方式是手指」。以前还兜了一个 'ontouchstart' in window，
-     结果带触摸屏的笔记本（平时用鼠标键盘）也显示「左滑 / 右滑」，
-     键盘用户看到提示里压根没提方向键，自然以为键盘管不了左右。
-     触摸屏笔记本上手指滑动照样能用，只是提示写键盘版更贴合日常用法。 */
-  try { return matchMedia('(pointer: coarse)').matches; }
-  catch (e) { return 'ontouchstart' in window; }
+  /* 只认「主要输入方式是手指」，用来决定提示写「左滑」还是「←」。
+     以前兜了 'ontouchstart' in window，结果带触摸屏的笔记本（平时用鼠标键盘）
+     也显示「左滑 / 右滑」，提示里压根没提方向键，键盘用户自然以为键盘管不了左右。
+
+     现在的顺序：
+       ① (pointer: coarse) —— 手机 / 平板，标准做法
+       ② 没有精确指针 + 有触摸事件 —— 兜底老安卓 WebView、不实现 pointer 媒体查询的浏览器
+     触摸屏笔记本会命中 (pointer: fine)，走键盘提示；手指滑动照样能用。 */
+  try {
+    if (matchMedia('(pointer: coarse)').matches) return true;
+    return !matchMedia('(pointer: fine)').matches && 'ontouchstart' in window;
+  } catch (e) { return 'ontouchstart' in window; }
 })();
 
 // 子页跟父栏目同亮：entry → dict，list/note/sent/deck/stats/support → settings

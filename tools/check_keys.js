@@ -193,6 +193,47 @@ const BASE = process.env.KR_BASE || 'http://127.0.0.1:8765/index.html';
   ok('桌面版答题提示还在', /'← 上一题　·　→ 下一题'/.test(src));
   ok('设置页写了 ← → 的用途', /← → 切栏目/.test(src));
 
+  // ---- 手机分支：粗指针下提示要写「左滑」 ----
+  // 上面那个实例 matchMedia 全 false，等于桌面；这里再开一个只认 (pointer: coarse)，
+  // 验的是「同一份代码在手机上真的会写滑动版」，而不是靠肉眼。
+  console.log('\n== 手机分支（(pointer: coarse) 命中时写滑动版）==');
+  const dom2 = await JSDOM.fromURL(BASE, {
+    runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true,
+    beforeParse(win) {
+      try { win.localStorage.clear(); } catch (e) {}
+      win.fetch = (u, o) => fetch(new URL(u, BASE).href, o);
+      win.HTMLMediaElement.prototype.play = () => Promise.resolve();
+      win.HTMLMediaElement.prototype.pause = () => {};
+      win.HTMLMediaElement.prototype.load = () => {};
+      win.matchMedia = m => ({
+        matches: /pointer:\s*coarse/.test(m), media: m,
+        addListener() {}, removeListener() {},
+        addEventListener() {}, removeEventListener() {}, onchange: null,
+      });
+      win.scrollTo = () => {};
+      win.HTMLElement.prototype.scrollTo = function () {};
+    },
+  });
+  {
+    const d2 = dom2.window.document;
+    const t1 = Date.now();
+    while (Date.now() - t1 < 15000) {
+      if (/全库\s*\d+\s*词/.test((d2.querySelector('#view') || {}).textContent || '')) break;
+      await wait(120);
+    }
+    const st2 = d2.querySelector('[data-act="start"]');
+    if (st2) {
+      st2.click();
+      await wait(650);
+      const h2 = d2.querySelector('#study-wrap .tap-hint');
+      const txt = h2 ? h2.textContent.replace(/\s+/g, ' ').trim() : '';
+      ok('粗指针下提示写「左滑」', /左滑不认识/.test(txt), txt.slice(-18));
+    } else {
+      ok('手机实例能进背词', false);
+    }
+    dom2.window.close();
+  }
+
   console.log('\nRESULT: ' + (bad === 0 ? 'PASS' : 'FAIL (' + bad + ')'));
   process.exit(bad === 0 ? 0 : 1);
 })().catch(e => { console.error('✗ 崩溃：', e && e.stack || e); process.exit(1); });
