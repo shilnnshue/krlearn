@@ -168,6 +168,12 @@ const BASE = process.env.KR_BASE || 'http://127.0.0.1:8765/index.html';
     ok('纯背正面按 ← 不切栏目', hash() === 'home', '#' + hash());
     await key('ArrowRight');
     ok('纯背正面按 → 翻面', !!q('#study-wrap [data-act="next-pure"]'));
+    /* 光验「能翻面」不够 —— 真机上是翻完之后 → 就悬空了：
+       动作表只认 data-act="known"，纯背背面只有 next-pure，
+       于是 arrowNav 拿不到动作、又把按键吞掉，卡片永远停在第一张。 */
+    const pStep = step();
+    await key('ArrowRight');
+    ok('纯背背面按 → 进下一个词', step() === pStep + 1, pStep + ' → ' + step());
     const pClose = q('#study-wrap [data-ses="close"]');
     if (pClose) { pClose.click(); await wait(280); }
   }

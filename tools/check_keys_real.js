@@ -200,6 +200,29 @@ class CDP {
       await sleep(400);
     }
 
+    /* ④-d 纯背：翻面之后 → 还得能往下走。
+       真机上这里曾经卡死 —— 动作表只认 data-act="known"，纯背背面只有
+       next-pure，arrowNav 拿不到动作却仍吞掉按键，卡片永远停在第一张。
+       jsdom 那条「→ 翻面」通过了，因为它只验翻面、没验继续往下。 */
+    console.log('\n\033[1m== 纯背：翻面之后还能往下走 ==\033[0m');
+    await ev(`location.hash = '#home'`);
+    await sleep(400);
+    const pureOk = await ev(`(() => { const b = document.querySelector('[data-act="pure"]'); if (!b) return false; b.click(); return true; })()`);
+    const pureOpen = pureOk && await ev(`getComputedStyle(document.querySelector('#study-wrap')).display !== 'none'`);
+    if (!pureOpen) {
+      ok(false, '纯背能打开', pureOk ? '队列为空（今日新词已用完）' : '首页没有纯背入口');
+    } else {
+      const stepOf = () => ev(`((document.querySelector('#study-wrap .study-top')||{}).textContent||'').replace(/[^0-9/]/g,'')`);
+      const s1 = await stepOf();
+      await right();
+      ok(await ev(`!!document.querySelector('#study-wrap [data-act="next-pure"]')`), '纯背正面按 → 翻到背面');
+      await right();
+      const s2 = await stepOf();
+      ok(s2 !== s1, '纯背背面按 → 进下一个词', s1 + ' → ' + s2);
+      await ev(`(() => { const b = document.querySelector('#study-wrap [data-ses="close"]'); if (b) b.click(); return !!b; })()`);
+      await sleep(350);
+    }
+
     /* ⑤ 鼠标兜底：两侧翻页钮（键盘焦点拿不到时唯一的出口） */
     console.log('\n\033[1m== 两侧翻页钮 ==\033[0m');
     await ev(`location.hash = '#home'`);

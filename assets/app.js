@@ -3979,7 +3979,14 @@ function studySwipeActs(byArrow) {
   }
   if (Ses.phase === 'back') {
     const kn = box.querySelector('[data-act="known"]');
-    return kn ? { l: L, r: () => kn.click() } : null;
+    if (kn) return { l: L, r: () => kn.click() };
+    // 纯背模式背面没有「认识 / 不认识」，只有一个「下一个 →」。
+    // 以前这里只认 data-act="known"，纯背翻到背面后方向键就悬空了 ——
+    // 动作表返回 null，arrowNav 仍然吞掉按键（学习层不能掉到栏目切换），
+    // 结果就是卡片永远停在第一张，看着像键盘坏了。
+    const np = box.querySelector('[data-act="next-pure"]');
+    if (np) return { l: null, r: () => np.click() };
+    return null;
   }
   if (Ses.phase === 'quick') {
     const kn = box.querySelector('[data-act="known-fast"]');
