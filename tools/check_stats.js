@@ -163,6 +163,51 @@ function progOf(o) {
     ok(d === 1, '只有今天 → 1 天', d + ' 天');
   }
 
+  // ---------- 四、走完一轮纯背：首页 / 统计页 / 记录页 三处数字一致 ----------
+  // 这三个页面各写了一遍「今天学了几个」，最容易各说各的。
+  console.log('\n== 四、纯背走完 20 个，三个页面说的是同一个数 ==');
+  {
+    const s = await boot(JSON.stringify({ settings: { deck: 'yonsei1', newPerDay: 20 } }));
+    const { q, nav, wait, win } = s;
+    const key = async (k) => {
+      win.document.body.dispatchEvent(new win.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+      await wait(70);
+    };
+    await nav('home');
+    const pure = q('#view [data-act="pure"]');
+    ok(!!pure, '首页有「纯背模式」');
+    if (pure) pure.click();
+    await wait(500);
+    for (let i = 0; i < 90; i++) {
+      const body = (q('#study-wrap .study-body') || {}).textContent || '';
+      if (/过了|标了|跳过|正确率/.test(body) && q('#study-wrap [data-ses="close"]')) break;
+      await key('ArrowRight');
+    }
+    const endTxt = ((q('#study-wrap .study-body') || {}).textContent || '').replace(/\s+/g, ' ').trim();
+    ok(/过了/.test(endTxt), '纯背走到结算页', endTxt.slice(0, 24));
+    const close = q('#study-wrap [data-ses="close"]');
+    if (close) { close.click(); await wait(400); }
+
+    await nav('home');
+    const homeLearned = homeVal(q, 'list/learned');
+    ok(homeLearned === 20, '首页「已背单词」= 20', homeLearned + ' 个');
+
+    await nav('stats');
+    const todayLine = (q('#view .chart-box') || {}).textContent || '';
+    const mNew = todayLine.replace(/\s+/g, ' ').match(/今日：新 (\d+)/);
+    const statNew = mNew ? +mNew[1] : -1;
+    ok(statNew === homeLearned, '统计页「今日：新」= 首页已背', statNew + ' / ' + homeLearned);
+
+    await nav('history');
+    const firstRow = q('#view .card .row');
+    const rowTxt = firstRow ? (firstRow.textContent || '').replace(/\s+/g, ' ').trim() : '';
+    const mRow = rowTxt.match(/新学 (\d+) 词/);
+    ok(!!mRow && +mRow[1] === homeLearned, '记录页今天那行「新学 N 词」= 首页已背',
+      rowTxt.slice(0, 40) || '没有记录行');
+    ok(s.errs.length === 0, '没有 JS 错误', s.errs.slice(0, 2).join(' | ') || '无');
+    s.dom.window.close();
+  }
+
   console.log('\n' + (bad ? 'RESULT: FAIL（' + bad + ' 项）' : 'RESULT: PASS'));
   process.exit(bad ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

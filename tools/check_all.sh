@@ -97,7 +97,7 @@ if [ "$SERVED" = "1" ]; then run_node tools/check_tts.js 34; else echo "跳过�
 line "== 12/14 统计口径（生词本 / 错题 / 连续天数 与点进去的列表一致）=="
 # 首页的「生词本」和统计页的「错题在册」原来数的是全部词本，列表只列当前词本 ——
 # 换过词本的人看到「生词本 12」点进去 0 个。这里钉住三处数字同口径。
-if [ "$SERVED" = "1" ]; then run_node tools/check_stats.js 18; else echo "跳过（服务未启动）"; FAIL=1; fi
+if [ "$SERVED" = "1" ]; then run_node tools/check_stats.js 24; else echo "跳过（服务未启动）"; FAIL=1; fi
 
 line "== 13/14 多设备布局（手机 / iPad / 桌面 · 触控目标 · 左右滑动）=="
 # 这一段自己 spawn 无头 Chrome，不依赖已开的浏览器；截图落在 shots/resp-*.png
