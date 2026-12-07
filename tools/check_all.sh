@@ -85,7 +85,7 @@ line "== 9/13 键盘方向键（逻辑 + 真实按键通路 · 含两侧翻页�
 # （CDP 打真实按键，才可能暴露「事件根本没到页面」这种焦点问题）。
 if [ "$SERVED" = "1" ]; then
   run_node tools/check_keys.js 20
-  run_node tools/check_keys_real.js 14
+  run_node tools/check_keys_real.js 20
 else echo "跳过（服务未启动）"; FAIL=1; fi
 
 line "== 10/13 赞赏页（收款码缺失时的降级）=="

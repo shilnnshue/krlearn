@@ -105,9 +105,10 @@ class CDP {
     const hash = () => ev('location.hash || ""');
 
     /* 真实按键：rawKeyDown + keyUp。不带 char 事件（方向键不产生字符），
-       这跟人手按键在页面看来是一回事。 */
-    const press = async (key, vk) => {
-      const params = { key, code: key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk };
+       这跟人手按键在页面看来是一回事。
+       code 要能单独指定：空格键 key=' ' 但 code='Space'，页面里判断的是 code。 */
+    const press = async (key, vk, code) => {
+      const params = { key, code: code || key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk };
       await cdp.send('Input.dispatchKeyEvent', Object.assign({ type: 'rawKeyDown' }, params));
       await cdp.send('Input.dispatchKeyEvent', Object.assign({ type: 'keyUp' }, params));
       await sleep(360);
@@ -170,6 +171,34 @@ class CDP {
     ok(/^2\//.test(stepTxt), '背面按 ← 记作不认识并进位', stepTxt);
     await ev(`(() => { const b = document.querySelector('#study-wrap [data-ses="close"]'); if (b) b.click(); return !!b; })()`);
     await sleep(400);
+
+    /* ④-b 空格翻面 —— 桌面最常用的键，之前只有 jsdom 覆盖过 */
+    await ev(`(() => { const b = document.querySelector('[data-act="start"]'); if (b) b.click(); return !!b; })()`);
+    await sleep(700);
+    ok(await ev(`!document.querySelector('#study-wrap [data-act="known"]')`), '重新进背词，停在正面');
+    await press(' ', 32, 'Space');
+    ok(await ev(`!!document.querySelector('#study-wrap [data-act="known"]')`), '空格翻到释义面');
+    await ev(`(() => { const b = document.querySelector('#study-wrap [data-ses="close"]'); if (b) b.click(); return !!b; })()`);
+    await sleep(400);
+
+    /* ④-c 答题按 1 选第一个选项 */
+    console.log('\n\033[1m== 答题：数字键选选项 ==\033[0m');
+    await ev(`location.hash = '#home'`);
+    await sleep(400);
+    const started = await ev(`(() => { const b = document.querySelector('[data-act="test"]'); if (!b) return false; b.click(); return true; })()`);
+    if (!started) {
+      ok(false, '进入词汇测试', '首页没有 [data-act="test"]');
+    } else {
+      await sleep(900);
+      ok(await ev(`!!document.querySelector('#study-wrap .q-stem')`), '停在答题面');
+      ok(await ev(`document.querySelectorAll('#study-wrap .opt').length >= 2`), '选项渲染出来了',
+        await ev(`document.querySelectorAll('#study-wrap .opt').length + ' 个'`));
+      await press('1', 49);
+      ok(await ev(`!!document.querySelector('#study-wrap .feedback')`), '按 1 选中并给出对错反馈',
+        await ev(`((document.querySelector('#study-wrap .feedback')||{}).textContent||'').trim().slice(0, 16)`));
+      await ev(`(() => { const b = document.querySelector('#study-wrap [data-ses="close"]'); if (b) b.click(); return !!b; })()`);
+      await sleep(400);
+    }
 
     /* ⑤ 鼠标兜底：两侧翻页钮（键盘焦点拿不到时唯一的出口） */
     console.log('\n\033[1m== 两侧翻页钮 ==\033[0m');
