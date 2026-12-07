@@ -710,6 +710,17 @@ document.addEventListener('click', e => {
 ------------------------------------ */
 let kwCur = null;                 // 当前被点开的词，用来加高亮 / 关闭时清掉
 
+/* 例句里点到的短片段，多半是助词或词尾（는 / 을 / 니 / 습…）。
+   它们本来就没有独立词条，弹「未收录，可能是不规则活用」只会让人困惑，
+   直接说清楚「这是语法成分」更省事。 */
+const KW_PART = new Set(['은', '는', '이', '가', '을', '를', '의', '에', '에서',
+  '에게', '한테', '으로', '로', '와', '과', '도', '만', '부터', '까지', '보다',
+  '마다', '밖에', '조차', '마저', '랑', '이랑', '께', '쯤', '나', '이나',
+  '에는', '에도', '에서도', '에서는', '으로는', '으로도', '라고', '라는', '이라는']);
+const KW_END = new Set(['니', '습', '으', '록', '든', '며', '서', '면', '고', '지',
+  '게', '겠', '었', '았', '시', '신', '실', '냐', '자', '죠', '네', '다', '까',
+  '요', '던', '더', '리', '려', '러', '워', '해']);
+
 // 点词卡「详情」时如果正处在背词 / 背语法里，先把全屏学习层收掉，
 // 否则跳过去的是被盖住的底层页面，看起来像点了没反应。
 function kwLeaveStudy() {
@@ -739,22 +750,46 @@ function kwPopShow(el) {
   el.classList.add('on');
 
   const lemma = el.dataset.kw;
-  const form = el.dataset.kwform || lemma;
-  const w = lemmaEntry(lemma);
-  if (!w) { kwPopHide(); toast('「' + form + '」暂时没有单独的词条'); return; }
+  const form = el.dataset.kwform || lemma || el.textContent || '';
+  const w = lemma ? lemmaEntry(lemma) : null;
+  // 词库里没有独立词条时的兜底释义（이다 / 처럼 / 밖에 … 这类功能词）
+  const gloss = (!w && lemma && LEX.gloss) ? LEX.gloss[lemma] : '';
+
+  let head, body, foot;
+  if (w) {
+    head = `<span class="kwp-ko">${esc(w.korean)}</span>
+      ${w.romanization ? `<span class="kwp-rom">${esc(w.romanization)}</span>` : ''}
+      <span class="kwp-pos">${esc(w.pos || '')}</span>`;
+    body = esc(w.chinese);
+    foot = `<button class="kwp-go" data-entry="${esc(w.id)}">详情 ›</button>
+      <button class="kwp-x">关闭</button>`;
+  } else if (gloss) {
+    // 助词 / 系词 / 依存名词：词库里没有独立词条，但意思说得清，
+    // 总比弹一句「暂时没有单独的词条」然后什么都没给强。
+    head = `<span class="kwp-ko">${esc(lemma)}</span><span class="kwp-pos">功能词</span>`;
+    body = esc(gloss);
+    foot = `<button class="kwp-x">关闭</button>`;
+  } else if (KW_PART.has(form) || KW_END.has(form)) {
+    // 助词 / 词尾：本来就没有独立词条，说清楚就行，别让人以为词库坏了
+    head = `<span class="kwp-ko">${esc(form)}</span><span class="kwp-pos">${KW_PART.has(form) ? '助词' : '词尾'}</span>`;
+    body = KW_PART.has(form)
+      ? '助词：接在名词后面表示格 / 主题 / 并列，本身不单独成词。'
+      : '词尾：动词形容词的活用成分，本身不单独成词。';
+    foot = `<button class="kwp-x">关闭</button>`;
+  } else {
+    // 真没收录（专有名词 / 外来语 / 不规则活用）：也要有个出口，
+    // 直接带着这个词跳到词典搜索，别让人点了等于没点。
+    head = `<span class="kwp-ko">${esc(form)}</span><span class="kwp-pos">未收录</span>`;
+    body = '词库里没有这个词形，可能是专有名词、外来语，或者不规则活用。';
+    foot = `<button class="kwp-go kwp-dict">在词典里查 ›</button>
+      <button class="kwp-x">关闭</button>`;
+  }
 
   pop.innerHTML = `
-    <div class="kwp-head">
-      <span class="kwp-ko">${esc(w.korean)}</span>
-      ${w.romanization ? `<span class="kwp-rom">${esc(w.romanization)}</span>` : ''}
-      <span class="kwp-pos">${esc(w.pos || '')}</span>
-    </div>
-    ${form !== w.korean ? `<div class="kwp-from">句中形式：<b>${esc(form)}</b></div>` : ''}
-    <div class="kwp-zh">${esc(w.chinese)}</div>
-    <div class="kwp-foot">
-      <button class="kwp-go" data-entry="${esc(w.id)}">详情 ›</button>
-      <button class="kwp-x">关闭</button>
-    </div>`;
+    <div class="kwp-head">${head}</div>
+    ${w && form !== w.korean ? `<div class="kwp-from">句中形式：<b>${esc(form)}</b></div>` : ''}
+    <div class="kwp-zh">${body}</div>
+    <div class="kwp-foot">${foot}</div>`;
   pop.hidden = false;
   pop.classList.add('on');
 
@@ -779,7 +814,8 @@ function kwPopShow(el) {
     // 背词 / 背语法是全屏浮层（z-index 50），直接在它下面切路由，用户点「详情」
     // 会像没反应一样。所以先退出学习层再跳，别让人以为按钮坏了。
     kwLeaveStudy();
-    go('entry', w.id);
+    if (goBtn.classList.contains('kwp-dict')) { dictQ = form; go('dict'); }
+    else go('entry', w.id);
   };
 }
 
@@ -949,11 +985,13 @@ function viewHome() {
   </div>
 
   <div class="stat2">
-    <div class="s due click ${due === 0 ? 'zero' : ''}" data-act="review" data-longpress="due">
+    <div class="s due ${due > 0 ? 'click' : 'zero'}" data-act="review" data-longpress="due">
       <div class="n">${due}</div><div class="l">等待复习${due > 0 ? '（长按顺延）' : ''}</div>
+      ${due > 0 ? '<span class="s-go">›</span>' : ''}
     </div>
     <div class="s new click" data-act="new">
       <div class="n">${todayNew}</div><div class="l">今日新学</div>
+      <span class="s-go">›</span>
     </div>
   </div>
 
@@ -2149,8 +2187,8 @@ function viewEntry(id) {
 
   <div class="sec-title">操作</div>
   <div class="card">
-    <div class="row click" data-star="${id}"><div class="r-main"><div class="r-title">${p && p.starred ? '★ 已在生词本' : '☆ 加入生词本'}</div></div></div>
-    <div class="row click" data-master="${id}"><div class="r-main"><div class="r-title">${p && p.mastered ? '↩ 取消已掌握' : '✓ 标记为已掌握'}</div><div class="r-sub">${p && p.mastered ? '会重新进入复习队列' : '不再出现在学习与复习里'}</div></div></div>
+    <div class="row click" data-star="${id}"><div class="r-main"><div class="r-title">${p && p.starred ? '★ 已在生词本' : '☆ 加入生词本'}</div></div><span class="tgl${p && p.starred ? ' on' : ''}"></span></div>
+    <div class="row click" data-master="${id}"><div class="r-main"><div class="r-title">${p && p.mastered ? '↩ 取消已掌握' : '✓ 标记为已掌握'}</div><div class="r-sub">${p && p.mastered ? '会重新进入复习队列' : '不再出现在学习与复习里'}</div></div><span class="tgl${p && p.mastered ? ' on' : ''}"></span></div>
     <div class="row click" data-note="${id}"><div class="r-main"><div class="r-title">我的笔记</div><div class="r-sub">${(DB.notes[id] || []).map(n => esc(n.text)).join(' / ') || '暂无'}</div></div>${ICON.chev}</div>
     ${p ? `<div class="row"><div class="r-main"><div class="r-title">学习状态</div><div class="r-sub">复习 ${p.reps} 次　遗忘 ${p.lapses} 次　难度 ${p.difficulty.toFixed(1)}</div></div></div>
     <div class="row"><div class="r-main"><div class="r-title">下次复习</div></div><div class="r-val">${esc(intervalText(id))}</div></div>
@@ -2303,6 +2341,8 @@ function buildLex(d) {
   LEX.map = m;
   LEX.suf = d.s || [];
   LEX.lemma = new Set(d.l || []);
+  // 功能词释义（이다 / 처럼 / 밖에 …）：这些能点开，但词库里没有独立词条
+  LEX.gloss = d.g || {};
   LEX.maxlen = d.f.reduce((mx, f) => Math.max(mx, f.length), 1);
 }
 
@@ -2333,6 +2373,13 @@ function splitKo(sent) {
     if (m.index > last) out.push({ t: 'raw', s: sent.slice(last, m.index) });
     const word = m[0];
     let j = 0;
+    /* 连续认不出来的字攒成一段（젝트를 / 습니다 这种），别拆成一个字一个片段 ——
+       拆开后每点一下只能看到单个字，等于没得查。
+       这些片段仍然可点，浮层里给「在词典里查」的出口。 */
+    let unk = '';
+    const flushUnk = () => {
+      if (unk) { out.push({ t: 'word', s: unk, lemma: null, unk: true }); unk = ''; }
+    };
     while (j < word.length) {
       let found = null;
       const maxL = Math.min(LEX.maxlen, word.length - j);
@@ -2341,13 +2388,15 @@ function splitKo(sent) {
         if (lem) { found = { len: L, lem }; break; }
       }
       if (found) {
+        flushUnk();
         out.push({ t: 'word', s: word.slice(j, j + found.len), lemma: found.lem });
         j += found.len;
       } else {
-        out.push({ t: 'raw', s: word[j] });
+        unk += word[j];
         j++;
       }
     }
+    flushUnk();
     last = m.index + word.length;
   }
   if (last < sent.length) out.push({ t: 'raw', s: sent.slice(last) });
@@ -2452,8 +2501,12 @@ function exSentenceHtml(sent, markForm, hi) {
     if (at >= 0) span = [at, at + hi.length];
   }
   if (!span && markForm) span = gMarkCharSpan(sent, markForm);
+  // 认不出来的片段（lemma 为空）也挂 .kw：点了至少能知道「没收录」并去词典查，
+  // 以前这些字是死的，用户点半天没反应，看着像功能坏了。
   const kwHtml = (p, text, on) =>
-    `<b class="kw${on ? ' g-hl' : ''}" data-kw="${esc(p.lemma)}" data-kwform="${esc(text)}">${esc(text)}</b>`;
+    p.lemma
+      ? `<b class="kw${on ? ' g-hl' : ''}" data-kw="${esc(p.lemma)}" data-kwform="${esc(text)}">${esc(text)}</b>`
+      : `<b class="kw kw-unk${on ? ' g-hl' : ''}" data-kw="" data-kwform="${esc(text)}">${esc(text)}</b>`;
   if (!span) {
     return parts.map(p => p.t === 'word' ? kwHtml(p, p.s, false) : esc(p.s)).join('');
   }

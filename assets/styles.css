@@ -138,6 +138,21 @@ input { font-family: inherit; font-size: inherit; }
 .row .r-sub { font-size: 12.5px; color: var(--muted); margin-top: 1px; }
 .row .r-val { font-size: 14px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .chev { color: var(--muted); flex-shrink: 0; opacity: .6; }
+
+/* 词条页「加入生词本 / 标记已掌握」这两行是开关，不是跳转。
+   以前右侧空着，跟上面的纯信息行长得一模一样，看不出能点。
+   给一个明确的拨动开关：关=灰底，开=主题色，圆点滑过去。 */
+.tgl {
+  position: relative; flex-shrink: 0; width: 42px; height: 24px;
+  border-radius: 999px; background: var(--line); transition: background .18s;
+}
+.tgl::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px;
+  border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(25,25,23,.22);
+  transition: left .18s;
+}
+.tgl.on { background: var(--accent); }
+.tgl.on::after { left: 21px; }
 .divider { height: 1px; background: var(--line); margin: 26px 0; }
 
 /* 语法入口单独上色 —— 它在「常用」里排第二，纯灰底太容易划过去。
@@ -774,6 +789,13 @@ input { font-family: inherit; font-size: inherit; }
 }
 .ex-ko .kw:hover, .grev-ko .kw:hover, .sent-box .ko .kw:hover, .q-stem .big .kw:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .ex-ko .kw:active, .grev-ko .kw:active, .sent-box .ko .kw:active, .q-stem .big .kw:active { background: var(--accent-soft); }
+/* 认不出来的片段（专有名词 / 外来语 / 不规则活用）也能点，但线画得淡一点、点状，
+   跟「词库里真有这条」的虚线区分开 —— 点开是「没收录 + 去词典查」，不是释义。 */
+.ex-ko .kw-unk, .grev-ko .kw-unk, .sent-box .ko .kw-unk, .q-stem .big .kw-unk {
+  border-bottom-style: dotted;
+  border-bottom-color: color-mix(in srgb, var(--muted) 70%, transparent);
+}
+.ex-ko .kw-unk:hover, .grev-ko .kw-unk:hover, .sent-box .ko .kw-unk:hover { color: var(--text-2); border-bottom-color: var(--muted); }
 /* 例句里「这条语法」落在哪几个字上：底色 + 下划线，扫一眼就能对上 form。
    高亮可能被切成几段（点词用的 .kw + 词间空格），所以不加左右 padding / margin，
    让相邻几段的底色连成一片；圆角也去掉，否则接缝处会出现缺口。 */
