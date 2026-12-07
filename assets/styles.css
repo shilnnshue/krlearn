@@ -161,9 +161,15 @@ input { font-family: inherit; font-size: inherit; }
 /* 首页那一行「已学 N 词 · 最后保存 x」——存没存住一眼可见 */
 .persist-line {
   margin-top: 11px; font-size: 11.5px; line-height: 1.5; color: var(--muted);
-  font-variant-numeric: tabular-nums; cursor: pointer;
+  font-variant-numeric: tabular-nums;
 }
-.persist-line.bad { color: var(--warn); font-size: 12px; font-weight: 500; }
+/* 只有「存不了」的警告态才可点：给下划线和 pointer，明示这里有出口。
+   正常态就是一行状态文字，不要 cursor: pointer —— 看着能点、点了又弹窗，最招人烦。 */
+.persist-line.bad {
+  color: var(--warn); font-size: 12px; font-weight: 500; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, var(--warn) 45%, transparent);
+}
 /* 设置页最下面那行版本信息 —— 一行小字就够，别再占一整张卡 */
 .about-foot {
   margin: 26px 0 4px; text-align: center;

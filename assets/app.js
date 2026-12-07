@@ -1064,11 +1064,12 @@ function viewHome() {
     <div class="row click" data-go="settings"><div class="r-main"><div class="r-title">用户设置</div></div>${ICON.chev}</div>
   </div>
 
-  <div class="persist-line${STORE_OK ? '' : ' bad'}" data-act="archinfo">
-    ${STORE_OK
-      ? esc(persistLine())
-      : '⚠ 这台浏览器不允许保存进度 —— 刷新就会从头再来（无痕模式？站点数据被禁？）'}
-  </div>
+  ${STORE_OK
+    /* 正常态就是一行状态，别让它能点 —— 以前这行挂着 data-act 又长得跟正文一样，
+       点一下莫名弹出「存档体检」，看着像误触。体检在「设置」里有正经入口。
+       真存不了的时候反过来：必须能点，还得明说点了能看怎么办。 */
+    ? `<div class="persist-line">${esc(persistLine())}</div>`
+    : `<div class="persist-line bad" data-act="archinfo">⚠ 这台浏览器不允许保存进度 —— 刷新就会从头再来（点这里看怎么办）</div>`}
 
   <div class="pay-cta click" data-go="support">
     <span class="pay-cta-ico">${ICON.heart}</span>
