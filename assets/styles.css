@@ -1226,3 +1226,32 @@ input { font-family: inherit; font-size: inherit; }
   /* iOS 上输入框小于 16px 一聚焦就整页放大，这里顶到 16 */
   #sheet .sh-ta { font-size: 16px; }
 }
+
+/* ---------- 桌面端两侧翻页钮 ----------
+   方向键的鼠标兜底。内嵌预览面板里的 iframe 拿不到键盘焦点时，
+   keydown 压根不会来 —— 那就得有一条不依赖焦点、也不依赖触摸的路。
+   做法刻意很轻：半透明小圆钮贴在左右边缘，压在内容区外面，
+   不抢视线也不挡阅读；能不能点由 syncPager() 决定，没有下一页就不出现，
+   不要摆一个点了没反应的死钮（那正是这次要修的病）。 */
+.pager {
+  position: fixed; inset: 0; z-index: 40;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 8px; pointer-events: none;   /* 整层不吃点击，只有按钮吃 */
+}
+.pager.hide { display: none; }
+.pager-btn {
+  pointer-events: auto;
+  display: flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; border-radius: 50%;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  color: var(--muted); cursor: pointer;
+  box-shadow: 0 1px 3px rgba(25, 25, 23, .06);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  transition: color .16s, border-color .16s, transform .16s, opacity .16s;
+}
+.pager-btn:hover { color: var(--accent); border-color: var(--accent); opacity: 1; }
+.pager-btn:active { transform: scale(.94); }
+.pager-btn.hide { display: none; }
+/* 窄屏（多半是手机 / 分屏）交回给滑动，别在内容边上挂两个圆钮 */
+@media (max-width: 620px) { .pager { display: none; } }

@@ -21,12 +21,18 @@ const BASE = process.env.KR_BASE || 'http://127.0.0.1:8765/index.html';
       win.HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
       win.HTMLMediaElement.prototype.pause = function () {};
       win.HTMLMediaElement.prototype.load = function () {};
-      win.matchMedia = () => ({
-        matches: false, media: '', addListener() {}, removeListener() {},
+      /* 模拟一台「鼠标 + 键盘的桌面」：fine 命中、coarse 不命中。
+         两个都返回 false 不行 —— 代码会退到 'ontouchstart' in window 兜底，
+         而这一项在 jsdom 里恒为 true，于是整台机器被判成手机，
+         桌面专属的翻页钮根本不会挂载（踩过）。 */
+      win.matchMedia = q => ({
+        matches: /pointer:\s*fine/.test(q), media: q,
+        addListener() {}, removeListener() {},
         addEventListener() {}, removeEventListener() {}, onchange: null,
       });
       win.scrollTo = () => {};
       win.HTMLElement.prototype.scrollTo = function () {};
+      win.focus = () => {};   // jsdom 未实现，stub 掉，理由同上
     },
   });
   const win = dom.window, doc = win.document;
@@ -80,6 +86,35 @@ const BASE = process.env.KR_BASE || 'http://127.0.0.1:8765/index.html';
   ok('进到词条详情', hash() === 'dict/w0001', '#' + hash());
   await key('ArrowLeft');
   ok('详情页 ← 回词典列表', hash() === 'dict', '#' + hash());
+
+  // ---- 两侧翻页钮：键盘拿不到焦点时的鼠标出口 ----
+  //
+  // 用户第二次说「keyboard 还是用不了」。代码本身没问题（CDP 打真实按键能翻），
+  // 问题出在按键事件根本没到页面：内嵌预览的 iframe 不一定拿得到键盘焦点。
+  // 所以除了 keydown 之外补了一条不依赖焦点的路 —— 左右两侧的小圆钮。
+  // 这里钉住三件事：该出现的出现、不该出现的别装可点、点了和方向键走同一条路。
+  console.log('\n== 两侧翻页钮 ==');
+  await nav('home');
+  ok('桌面端装了翻页钮', !!q('.pager'));
+  ok('首页只留「下一页」（第一栏没有上一页）',
+    !!q('[data-pager="1"]') && !q('[data-pager="1"]').classList.contains('hide') &&
+    q('[data-pager="-1"]').classList.contains('hide'));
+  q('[data-pager="1"]').click();
+  await wait(380);
+  ok('点右侧钮 → 字母表', hash() === 'alpha', '#' + hash());
+  ok('字母表两个钮都在',
+    !q('[data-pager="1"]').classList.contains('hide') &&
+    !q('[data-pager="-1"]').classList.contains('hide'));
+  q('[data-pager="-1"]').click();
+  await wait(380);
+  ok('点左侧钮 → 回首页', hash() === 'home', '#' + hash());
+  await nav('dict/w0001');
+  ok('子页只留「上一页」',
+    q('[data-pager="1"]').classList.contains('hide') &&
+    !q('[data-pager="-1"]').classList.contains('hide'));
+  q('[data-pager="-1"]').click();
+  await wait(380);
+  ok('子页点左侧钮 → 回词典', hash() === 'dict', '#' + hash());
 
   // ---- 输入框里不接管 ----
   await nav('dict');
@@ -212,6 +247,9 @@ const BASE = process.env.KR_BASE || 'http://127.0.0.1:8765/index.html';
       });
       win.scrollTo = () => {};
       win.HTMLElement.prototype.scrollTo = function () {};
+      // jsdom 没实现 window.focus()，不 stub 会往 virtualConsole 里塞一条
+      // not-implemented，最后「无 JS 报错」那条断言就无辜挂掉
+      win.focus = () => {};
     },
   });
   {

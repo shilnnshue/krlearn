@@ -949,6 +949,7 @@ function render() {
     setTimeout(() => v.classList.remove(cls), 320);
     slideDir = 0;
   }
+  syncPager();                      // 换了页，两侧翻页钮能不能点跟着变
 }
 
 /* ==================== 首页 ==================== */
@@ -3468,7 +3469,7 @@ function viewSettings() {
   <div class="sec-title">数据</div>
   <div class="card">
     <div class="row"><div class="r-main"><div class="r-title">本地音频</div><div class="r-sub">词、例句、字母、变位形的发音都已内置，不联网也能听</div></div><div class="r-val">已内置</div></div>
-    <div class="row"><div class="r-main"><div class="r-title">桌面快捷键</div><div class="r-sub">1–4 选项 · 空格/回车 翻面与继续 · ← → 切栏目 / 上一题下一题</div></div><div class="r-val">可用</div></div>
+    <div class="row"><div class="r-main"><div class="r-title">桌面快捷键</div><div class="r-sub">1–4 选项 · 空格/回车 翻面与继续 · ← → 切栏目 / 上一题下一题 · 两侧圆钮同理</div></div><div class="r-val">可用</div></div>
     <div class="row click" data-act="archinfo"><div class="r-main"><div class="r-title">存档体检</div><div class="r-sub">${persistLine()}</div></div><div class="r-val">${persistSize()}</div>${ICON.chev}</div>
     <div class="row click" data-act="export"><div class="r-main"><div class="r-title">导出学习进度</div><div class="r-sub">下载 JSON，同时复制到剪贴板</div></div>${ICON.chev}</div>
     <div class="row click" data-act="restore"><div class="r-main"><div class="r-title">恢复学习进度</div><div class="r-sub">粘贴备份或选文件，本机已有的不覆盖</div></div>${ICON.chev}</div>
@@ -3989,6 +3990,73 @@ function gStudyActs(byArrow) {
   return null;
 }
 
+/* 方向键和两侧翻页按钮共用的一套动作。
+   dir: 1 = 往后（→ 键 / 右侧按钮），-1 = 往前（← 键 / 左侧按钮）。
+   返回 true 表示「这一下有着落」，调用方据此决定要不要 preventDefault ——
+   没着落就得放行，否则方向键连滚页面都滚不动。 */
+function arrowNav(dir) {
+  const gOn = typeof GSes !== 'undefined' && GSes.on;
+  if (Ses.on || gOn) {
+    const acts = Ses.on ? studySwipeActs(true) : gStudyActs(true);
+    const fn = acts && (dir > 0 ? acts.r : acts.l);
+    kwPopHide();
+    if (fn) fn();
+    // 学习层里一律算有着落：浮层还盖在页面上，绝不能掉到栏目切换，
+    // 否则底下的页面被换掉，等于把人从正在背的卡里踢出去。
+    return true;
+  }
+  // 手势方向与按键方向相反，原因见 studySwipeActs 里那段注释
+  const t = swipeTargetOf(dir > 0 ? -1 : 1);
+  if (!t) return false;
+  kwPopHide();
+  if (t.kind === 'tab') go(t.name, null, true, dir);
+  else doBack(dir);
+  return true;
+}
+
+/* ---------- 桌面端两侧的翻页按钮 ----------
+   键盘已经接了，但还是会遇到「按了没反应」的环境：内嵌预览面板里的 iframe
+   不一定拿得到键盘焦点，或者用户压根没把窗口点活。功能全押在 keydown 上，
+   焦点一丢就等于没有。所以给鼠标补一条同样的出口：左右两侧各一个小圆钮，
+   动作走同一个 arrowNav，不会和键盘走偏。
+   触摸设备不装 —— 那里本来就能滑，多两个圆钮只会挡内容。 */
+let pagerEl = null;
+
+function syncPager() {
+  if (!pagerEl) return;
+  const inStudy = Ses.on || (typeof GSes !== 'undefined' && GSes.on);
+  const prev = !inStudy && !!swipeTargetOf(1);
+  const next = !inStudy && !!swipeTargetOf(-1);
+  pagerEl.querySelector('[data-pager="-1"]').classList.toggle('hide', !prev);
+  pagerEl.querySelector('[data-pager="1"]').classList.toggle('hide', !next);
+  pagerEl.classList.toggle('hide', !prev && !next);
+}
+
+function mountPager() {
+  if (HAS_TOUCH || pagerEl) return;
+  const chev = d => '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" ' +
+    'stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="' + d + '"/></svg>';
+  pagerEl = document.createElement('div');
+  pagerEl.className = 'pager hide';
+  pagerEl.innerHTML =
+    '<button class="pager-btn" data-pager="-1" aria-label="上一页" title="上一页（←）">' + chev('M15 6l-6 6 6 6') + '</button>' +
+    '<button class="pager-btn" data-pager="1" aria-label="下一页" title="下一页（→）">' + chev('M9 6l6 6-6 6') + '</button>';
+  document.body.appendChild(pagerEl);
+  pagerEl.addEventListener('click', e => {
+    const b = e.target.closest('[data-pager]');
+    if (!b) return;
+    arrowNav(+b.dataset.pager);
+    syncPager();
+  });
+  // 学习层是直接改 #study-wrap 的 display 开合的，不走 render()，盯属性最省事
+  const sw = $('#study-wrap');
+  if (sw && window.MutationObserver) {
+    new MutationObserver(syncPager).observe(sw, { attributes: true, attributeFilter: ['style', 'class'] });
+  }
+  syncPager();
+}
+
 // 起点落在这些地方就别接管：表单、横向滚动区
 function swipeIgnored(t) {
   if (!t || !t.closest) return true;
@@ -4191,6 +4259,14 @@ async function boot() {
     $('#topbar').classList.toggle('scrolled', window.scrollY > 4);
   }, { passive: true });
 
+  /* 内嵌预览面板里的 iframe 不一定会自动拿到键盘焦点，keydown 就永远不来。
+     这里**只在真实点击之后**补一次 focus：焦点请求需要用户手势才被允许，
+     开机就调一次基本会被浏览器忽略；而且 jsdom 没实现 Window.focus()，
+     无条件调用还会往虚拟控制台塞一条 not-implemented，把「无 JS 报错」的回归搞挂。 */
+  document.addEventListener('pointerdown', () => { try { window.focus(); } catch (e) {} }, { passive: true });
+
+  mountPager();          // 桌面端两侧的翻页钮：键盘拿不到焦点时的鼠标出口
+
   // 键盘快捷键（桌面端）
   document.addEventListener('keydown', e => {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
@@ -4198,27 +4274,11 @@ async function boot() {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
 
     /* ← → ：跟左右滑动等价，桌面没触摸屏就靠这两个键翻。
-       主栏目之间切上/下一栏，子页 ← 回上一级；背词/答题里按当前阶段走。 */
+       主栏目之间切上/下一栏，子页 ← 回上一级；背词/答题里按当前阶段走。
+       注意这里和两侧翻页按钮共用 arrowNav —— 一条输入路径只有一份实现，
+       否则键盘能翻、按钮不能翻这种偏差迟早出现。 */
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-      const right = e.key === 'ArrowRight';
-      // 学习层（单词背词 / 语法背诵）打开时，方向键只做学习动作。
-      // 当前阶段没有对应动作（纯背正面、结算页、语法测验）就吞掉、什么都不做 ——
-      // 绝不能掉到下面的栏目切换去：浮层还盖着，底下页面被换掉等于把人踢出去。
-      const gOn = typeof GSes !== 'undefined' && GSes.on;
-      if (Ses.on || gOn) {
-        const acts = Ses.on ? studySwipeActs(true) : gStudyActs(true);
-        const fn = acts && (right ? acts.r : acts.l);
-        e.preventDefault();
-        if (fn) { kwPopHide(); fn(); }
-        return;
-      }
-      // 栏目顺序是「首页→字母→词典→语法→设置」，→ 往后走 = 下一栏
-      const t = swipeTargetOf(right ? -1 : 1);
-      if (!t) return;
-      e.preventDefault();
-      kwPopHide();
-      if (t.kind === 'tab') go(t.name, null, true, right ? 1 : -1);
-      else doBack(right ? 1 : -1);
+      if (arrowNav(e.key === 'ArrowRight' ? 1 : -1)) e.preventDefault();
       return;
     }
 
