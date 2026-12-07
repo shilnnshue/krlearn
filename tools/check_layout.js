@@ -378,38 +378,69 @@ async function shot(cdp, name) {
         }
       }
 
-      /* 6. 「能点但看着像死的」审计 —— 只在桌面视口跑一遍就够 */
-      /* 起因：用户连着报了两次「这里看着不像能点」。人眼只能补一处，
-         所以给一条机器规则：带交互标记的元素，必须有某种可点外形
-         （箭头 / 图标 / 拨动开关 / 底色 / 边框 / 已知按钮类）。
-         一个都没有的，就是要补样式的。 */
+      /* 6. 可点性审计 —— 只在桌面视口跑一遍就够
+         起因：用户连着报了两次「这里看着不像能点」，后来又补了一次
+         「有地方看着能点、点了没事」。人眼一次只能补一处，所以给两条机器规则：
+
+           A 面：带交互标记 → 必须有可点外形（箭头 / 图标 / 拨动 / 底色 / 边框 / 按钮类）
+           B 面：cursor:pointer → 必须真有归属（自己或祖上带 data-*，或者 button/a 之类）
+
+         选择器要跟着新加的 data-* 处理器更新，否则不是误报、是漏报。 */
       if (!v.mobile) {
-        head('可点外形审计（' + v.name + '）');
+        head('可点性审计（' + v.name + '）');
         const routes = ['home', 'alpha', 'dict', 'grammar', 'settings', 'dict/w0001',
           'list/starred', 'list/wrong', 'list/learned', 'stats', 'support', 'note', 'sent', 'deck'];
         const found = [];
+        const deadLook = [];
         for (const r of routes) {
           await nav(cdp, '#' + r);
           await sleep(220);
-          const bad = await ev(cdp, `(() => {
-            const SEL = '[data-go],[data-act],[data-ses],[data-star],[data-master],[data-mode-tgl],[data-longpress],[data-gstart],[data-gtest],[data-g],[data-tab]';
-            const out = [];
-            document.querySelectorAll(SEL).forEach(el => {
+          const res = await ev(cdp, `(() => {
+            const SEL = '[data-go],[data-act],[data-ses],[data-star],[data-master],[data-mode-tgl],' +
+              '[data-longpress],[data-gstart],[data-gtest],[data-g],[data-tab],[data-play],' +
+              '[data-toggle],[data-flip],[data-opt],[data-note],[data-oid],[data-sh],[data-side],' +
+              '[data-slide],[data-syl],[data-say],[data-ar],[data-copy],[data-deck],[data-pager]';
+            const CLICKABLE = '.btn, button, .row, .s, .card, .tb-btn, .chip, .mode-chip, .lib-go, ' +
+              '.g-item, .opt, .kw, .deck-item, .flashcard, .click, .nav-i, .pager-btn, a, label';
+            const tag = el => el.tagName.toLowerCase() + '.' + (el.className || '(无类)') +
+              '「' + (el.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 18) + '」';
+            const vis = el => {
               const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
-              if (!r.width || !r.height || cs.visibility === 'hidden' || cs.display === 'none') return;
+              return r.width && r.height && cs.visibility !== 'hidden' && cs.display !== 'none';
+            };
+            const a = [], b = [];
+            document.querySelectorAll(SEL).forEach(el => {
+              if (!vis(el)) return;
+              const cs = getComputedStyle(el);
               const hasIcon = !!el.querySelector('svg, .chev, .s-go, .tgl, .lib-go');
               const hasBg = cs.backgroundColor && cs.backgroundColor !== 'rgba(0, 0, 0, 0)';
-              const hasLine = parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderBottomWidth) > 0;
-              const isBtn = el.matches('.btn, button, .row, .s, .card, .tb-btn, .chip, .mode-chip, .lib-go, .g-item, .opt, .kw, .deck-item, .flashcard');
-              if (hasIcon || hasBg || hasLine || isBtn) return;
-              out.push(el.tagName.toLowerCase() + '.' + (el.className || '(无类)') + '「' + (el.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 18) + '」');
+              const hasLine = parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderBottomWidth) > 0 ||
+                parseFloat(cs.borderLeftWidth) > 0 || cs.textDecorationLine.indexOf('underline') >= 0 ||
+                cs.borderBottomStyle === 'dashed' || cs.borderBottomStyle === 'dotted';
+              if (hasIcon || hasBg || hasLine || el.matches(CLICKABLE)) return;
+              a.push(tag(el));
             });
-            return out;
+            /* 反向：看着能点（pointer）却没有归属。交互属性几十种，逐个列必漏，
+               所以放宽成「自己或任一祖上带 data-* 就算有归属」。 */
+            document.querySelectorAll('body *').forEach(el => {
+              if (!vis(el) || el.closest(SEL + ',' + CLICKABLE)) return;
+              const t = el.tagName.toLowerCase();
+              if (t === 'svg' || t === 'path' || t === 'a' || t === 'button' || t === 'label') return;
+              if (getComputedStyle(el).cursor !== 'pointer') return;
+              for (let n = el; n && n !== document.body; n = n.parentElement) {
+                if ([...n.attributes].some(x => x.name.indexOf('data-') === 0)) return;
+              }
+              b.push(tag(el));
+            });
+            return { a, b };
           })()`);
-          (bad || []).forEach(x => found.push(r + ' ' + x));
+          (res && res.a || []).forEach(x => found.push(r + ' ' + x));
+          (res && res.b || []).forEach(x => deadLook.push(r + ' ' + x));
         }
         ok(found.length === 0, '没有「能点但没外形」的元素',
           found.length ? found.slice(0, 5).join(' / ') : routes.length + ' 个页面都干净');
+        ok(deadLook.length === 0, '没有「看着能点却点了没事」的元素',
+          deadLook.length ? deadLook.slice(0, 5).join(' / ') : routes.length + ' 个页面都干净');
       }
 
       /* 截图 */
