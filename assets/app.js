@@ -1387,7 +1387,7 @@ function renderStudy() {
         <div class="flashcard" data-flip="1" data-say="${esc(URLS.word(w.id))}" data-saytext="${esc(w.korean)}" data-copy="${esc(w.korean)}">
           <div class="word kr">${esc(w.korean)}</div>
           ${homoChip(w)}
-          <div class="tap-hint">轻点翻面　·　双击听发音　·　长按复制${HAS_TOUCH ? '<br><span style="opacity:.8">左滑不认识　·　右滑看释义</span>' : ''}</div>
+          <div class="tap-hint">轻点翻面　·　双击听发音　·　长按复制<br><span style="opacity:.8">${HAS_TOUCH ? '左滑不认识　·　右滑看释义' : '← 不认识　·　→ 看释义'}</span></div>
         </div>
         ${pure ? `<div class="study-actions">
           <button class="btn btn-primary btn-block" data-act="flip">翻面看释义</button>
@@ -1437,7 +1437,7 @@ function renderStudy() {
           <div class="pos"><span class="pill">${esc(w.pos)}</span></div>
           ${homoLine(w)}
         </div>
-        ${HAS_TOUCH ? '<div class="study-swipetip">左滑不认识　·　右滑认识</div>' : ''}
+        <div class="study-swipetip">${HAS_TOUCH ? '左滑不认识　·　右滑认识' : '← 不认识　·　→ 认识'}</div>
         <div class="study-actions g2">
           <button class="btn btn-ghost" data-act="unknown">不认识</button>
           <button class="btn btn-primary" data-act="known-fast">认识</button>
@@ -1457,7 +1457,7 @@ function renderStudy() {
 
 /* 答题页底部：滑动提示 + 跳过。作答后跳过就没意义了，pickOption 里会把它摘掉 */
 function quizFoot() {
-  return `${HAS_TOUCH ? '<div class="study-swipetip">左滑跳过　·　右滑回看上一题</div>' : ''}
+  return `<div class="study-swipetip">${HAS_TOUCH ? '左滑跳过　·　右滑回看上一题' : '← 上一题　·　→ 下一题'}</div>
     <button class="quiz-skip" data-act="skip">跳过这题</button>`;
 }
 
@@ -1576,7 +1576,7 @@ function renderQuizReview() {
       <button class="btn btn-ghost" data-slide="-1"${Ses.i === 0 ? ' disabled style="opacity:.4"' : ''}>← 上一题</button>
       <button class="btn btn-primary" data-slide="1">${Ses.i >= Ses.queue.length - 1 ? '看结果 →' : '下一题 →'}</button>
     </div>
-    ${HAS_TOUCH ? '<div class="study-swipetip" style="padding-top:10px">左滑下一题　·　右滑上一题</div>' : ''}
+    <div class="study-swipetip" style="padding-top:10px">${HAS_TOUCH ? '左滑下一题　·　右滑上一题' : '← 上一题　·　→ 下一题'}</div>
   </div>`;
 }
 
@@ -3467,7 +3467,7 @@ function viewSettings() {
   <div class="sec-title">数据</div>
   <div class="card">
     <div class="row"><div class="r-main"><div class="r-title">本地音频</div><div class="r-sub">词、例句、字母、变位形的发音都已内置，不联网也能听</div></div><div class="r-val">已内置</div></div>
-    <div class="row"><div class="r-main"><div class="r-title">桌面快捷键</div><div class="r-sub">1–4 选项 · 空格/回车 翻面与继续</div></div><div class="r-val">可用</div></div>
+    <div class="row"><div class="r-main"><div class="r-title">桌面快捷键</div><div class="r-sub">1–4 选项 · 空格/回车 翻面与继续 · ← → 切栏目 / 上一题下一题</div></div><div class="r-val">可用</div></div>
     <div class="row click" data-act="archinfo"><div class="r-main"><div class="r-title">存档体检</div><div class="r-sub">${persistLine()}</div></div><div class="r-val">${persistSize()}</div>${ICON.chev}</div>
     <div class="row click" data-act="export"><div class="r-main"><div class="r-title">导出学习进度</div><div class="r-sub">下载 JSON，同时复制到剪贴板</div></div>${ICON.chev}</div>
     <div class="row click" data-act="restore"><div class="r-main"><div class="r-title">恢复学习进度</div><div class="r-sub">粘贴备份或选文件，本机已有的不覆盖</div></div>${ICON.chev}</div>
@@ -3878,8 +3878,12 @@ function doImport(file) {
 ============================================================ */
 const TAB_SEQ = ['home', 'alpha', 'dict', 'grammar', 'settings'];
 const HAS_TOUCH = (() => {
-  try { return matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window; }
-  catch (e) { return false; }
+  /* 只认「主要输入方式是手指」。以前还兜了一个 'ontouchstart' in window，
+     结果带触摸屏的笔记本（平时用鼠标键盘）也显示「左滑 / 右滑」，
+     键盘用户看到提示里压根没提方向键，自然以为键盘管不了左右。
+     触摸屏笔记本上手指滑动照样能用，只是提示写键盘版更贴合日常用法。 */
+  try { return matchMedia('(pointer: coarse)').matches; }
+  catch (e) { return 'ontouchstart' in window; }
 })();
 
 // 子页跟父栏目同亮：entry → dict，list/note/sent/deck/stats/support → settings
@@ -3928,14 +3932,18 @@ function swipeTargetOf(dir) {   // dir: 1 = 手指向右（回上一屏），-1 
   return dir > 0 ? { kind: 'back' } : null;
 }
 
-function studySwipeActs() {
+function studySwipeActs(byArrow) {
   if (!Ses.on) return null;
   const box = $('#study-wrap');
   const un = box.querySelector('[data-act="unknown"]');
   const L = un ? () => un.click() : null;
   if (Ses.phase === 'quiz' || Ses.phase === 'quiz-review') {
     // 左滑下一题 / 右滑上一题。这里不调 .click()，避免和「吞掉尾随点击」的判定纠缠
-    return { l: () => quizSlide(1), r: () => quizSlide(-1) };
+    // 键盘要反过来：→ 是「往后走」= 下一题。手指往左滑是「把内容推到左边」，
+    // 方向感和按键不是一回事，两套各按各的直觉来。
+    return byArrow
+      ? { l: () => quizSlide(-1), r: () => quizSlide(1) }
+      : { l: () => quizSlide(1), r: () => quizSlide(-1) };
   }
   if (Ses.phase === 'front') {
     const fl = box.querySelector('[data-act="flip"]');
@@ -4157,6 +4165,28 @@ async function boot() {
   // 键盘快捷键（桌面端）
   document.addEventListener('keydown', e => {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (e.target.isContentEditable) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+    /* ← → ：跟左右滑动等价，桌面没触摸屏就靠这两个键翻。
+       主栏目之间切上/下一栏，子页 ← 回上一级；背词/答题里按当前阶段走。 */
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      const right = e.key === 'ArrowRight';
+      if (Ses.on) {
+        const acts = studySwipeActs(true);
+        const fn = acts && (right ? acts.r : acts.l);
+        if (fn) { e.preventDefault(); kwPopHide(); fn(); return; }
+      }
+      // 栏目顺序是「首页→字母→词典→语法→设置」，→ 往后走 = 下一栏
+      const t = swipeTargetOf(right ? -1 : 1);
+      if (!t) return;
+      e.preventDefault();
+      kwPopHide();
+      if (t.kind === 'tab') go(t.name, null, true, right ? 1 : -1);
+      else doBack(right ? 1 : -1);
+      return;
+    }
+
     if (!Ses.on) return;
     const opts = document.querySelectorAll('#study-wrap .opt');
     if (opts.length && ['1', '2', '3', '4'].indexOf(e.key) >= 0) {

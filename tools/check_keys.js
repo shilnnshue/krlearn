@@ -1,0 +1,158 @@
+// 桌面键盘回归：← → 要跟左右滑动等价
+//
+// 用户报过「为什么左滑右滑 keyboard 无法控制左右」—— 触摸屏上能滑，
+// 桌面没触摸屏就只能点按钮。这里把三个场景钉住：
+//   ① 主栏目之间 → 往后一栏、← 往前一栏（首页再往左不动）
+//   ② 子页（词条详情）← 回上一级
+//   ③ 背词里 → 翻面、← 记作不认识；答题里 → 是下一题（跟手指方向故意相反）
+// 顺带确认输入框里按方向键不会乱跳栏目。
+const { JSDOM, VirtualConsole } = require('jsdom');
+const BASE = process.env.KR_BASE || 'http://127.0.0.1:8765/index.html';
+
+(async () => {
+  const errs = [];
+  const vc = new VirtualConsole();
+  vc.on('jsdomError', e => errs.push('jsdomError: ' + (e.message || e)));
+  const dom = await JSDOM.fromURL(BASE, {
+    runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true, virtualConsole: vc,
+    beforeParse(win) {
+      try { win.localStorage.clear(); } catch (e) {}
+      win.fetch = (u, o) => fetch(new URL(u, BASE).href, o);
+      win.HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
+      win.HTMLMediaElement.prototype.pause = function () {};
+      win.HTMLMediaElement.prototype.load = function () {};
+      win.matchMedia = () => ({
+        matches: false, media: '', addListener() {}, removeListener() {},
+        addEventListener() {}, removeEventListener() {}, onchange: null,
+      });
+      win.scrollTo = () => {};
+      win.HTMLElement.prototype.scrollTo = function () {};
+    },
+  });
+  const win = dom.window, doc = win.document;
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const q = s => doc.querySelector(s);
+  const qa = s => [...doc.querySelectorAll(s)];
+  let bad = 0;
+  const ok = (l, c, extra) => { console.log('  ' + (c ? '✓' : '✗') + ' ' + l + (extra ? '　' + extra : '')); if (!c) bad++; };
+
+  const t0 = Date.now();
+  while (Date.now() - t0 < 15000) {
+    if (/全库\s*\d+\s*词/.test((q('#view') || {}).textContent || '')) break;
+    await wait(120);
+  }
+  const nav = async h => { win.location.hash = '#' + h; win.dispatchEvent(new win.Event('hashchange')); await wait(360); };
+  const hash = () => (win.location.hash || '').replace(/^#/, '');
+  // 按键一律打在 body 上（真实场景焦点就在文档上），让它冒泡到 document 的监听
+  const key = async (k, target) => {
+    const el = target || doc.body;
+    el.dispatchEvent(new win.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+    await wait(300);
+  };
+  // 答题/背词页顶部的「第几张 / 共几张」
+  const step = () => {
+    const t = (q('#study-wrap .study-top') || {}).textContent || '';
+    const m = t.replace(/\s+/g, '').match(/(\d+)\/(\d+)/);
+    return m ? +m[1] : 0;
+  };
+
+  // ---- ① 主栏目之间 ----
+  console.log('== 栏目切换 ==');
+  await nav('home');
+  ok('首页有「开始背词」', !!q('[data-act="start"]'));
+  await key('ArrowRight');
+  ok('→ 从首页切到字母表', hash() === 'alpha', '#' + hash());
+  await key('ArrowRight');
+  ok('→ 再到词典', hash() === 'dict', '#' + hash());
+  await key('ArrowRight');
+  ok('→ 再到语法', hash() === 'grammar', '#' + hash());
+  await key('ArrowLeft');
+  ok('← 退回词典', hash() === 'dict', '#' + hash());
+  await key('ArrowLeft');
+  await key('ArrowLeft');
+  ok('← 连按两次回到首页', hash() === 'home', '#' + hash());
+  await key('ArrowLeft');
+  ok('首页再按 ← 不动（不是循环翻到设置）', hash() === 'home', '#' + hash());
+
+  // ---- ② 子页返回 ----
+  console.log('\n== 子页返回 ==');
+  await nav('dict/w0001');
+  ok('进到词条详情', hash() === 'dict/w0001', '#' + hash());
+  await key('ArrowLeft');
+  ok('详情页 ← 回词典列表', hash() === 'dict', '#' + hash());
+
+  // ---- 输入框里不接管 ----
+  await nav('dict');
+  const inp = q('#dict-input');
+  if (inp) {
+    inp.focus();
+    await key('ArrowRight', inp);
+    ok('在搜索框里按 → 不切栏目', hash() === 'dict', '#' + hash());
+  } else {
+    ok('词典页有搜索框', false, '没找到 #dict-input');
+  }
+
+  // ---- ③ 背词：→ 翻面、← 不认识 ----
+  console.log('\n== 背词（正面 / 背面）==');
+  await nav('home');
+  q('[data-act="start"]').click();
+  await wait(420);
+  ok('进入背词，停在正面', !!q('#study-wrap .flashcard') && !q('#study-wrap [data-act="known"]'),
+    '第 ' + step() + ' 张');
+  const s1 = step();
+  const hint = ((q('#study-wrap .tap-hint') || {}).textContent || '').replace(/\s+/g, '');
+  ok('正面提示文案跟设备走（触摸说滑、桌面说键）',
+    /左滑不认识/.test(hint) || /←\s*不认识/.test(hint), hint.slice(-18));
+
+  await key('ArrowRight');
+  ok('→ 在正面翻到释义面', !!q('#study-wrap [data-act="known"]'));
+  const unknownBtn = q('#study-wrap [data-act="unknown"]');
+  ok('背面有「不认识」按钮', !!unknownBtn);
+
+  await key('ArrowLeft');
+  await wait(260);
+  const s2 = step();
+  ok('← 在背面记作不认识并进下一张', s2 === s1 + 1 || !!q('#study-wrap [data-act="start"]') || !!q('#study-wrap .result'),
+    s1 + ' → ' + s2);
+  // 回到正面，才能接着测答题
+  const backBtn = q('#study-wrap [data-ses="close"]');
+  if (backBtn) { backBtn.click(); await wait(300); }
+
+  // ---- ④ 答题：→ 是下一题 ----
+  console.log('\n== 答题（← 上一题 / → 下一题）==');
+  await nav('home');
+  const testBtn = q('[data-act="test"]');
+  if (!testBtn) { ok('首页有「词汇测试」入口', false); }
+  else {
+    testBtn.click();
+    await wait(500);
+    ok('进入测验，停在答题面', !!q('#study-wrap .q-stem'), '第 ' + step() + ' 张');
+    const tip = ((q('#study-wrap .study-swipetip') || {}).textContent || '').replace(/\s+/g, '');
+    ok('答题页提示跟设备走', /上一题/.test(tip), tip.slice(0, 26));
+    const q1 = step();
+    await key('ArrowRight');
+    const q2 = step();
+    ok('→ 是下一题（不是上一题）', q2 === q1 + 1, q1 + ' → ' + q2);
+    await key('ArrowLeft');
+    const q3 = step();
+    ok('← 是上一题', q3 === q1, q2 + ' → ' + q3);
+    // 第一题再往左应该只给一句提示，不会崩
+    await key('ArrowLeft');
+    ok('第一题再按 ← 不越界', step() === 1, '第 ' + step() + ' 张');
+    ok('没有 JS 报错', errs.length === 0, errs.slice(0, 2).join(' | '));
+    const close = q('#study-wrap [data-ses="close"]');
+    if (close) { close.click(); await wait(260); }
+  }
+
+  // ---- 提示文案两套都得在 ----
+  // jsdom 里 'ontouchstart' in window 恒为 true，所以上面只能验「有一版」。
+  // 这里直接查源码，确保桌面那版（键盘提示）没被后来的人删掉。
+  console.log('\n== 提示文案 ==');
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'assets', 'app.js'), 'utf8');
+  ok('桌面版背词提示还在', /'← 不认识　·　→ 看释义'/.test(src));
+  ok('桌面版答题提示还在', /'← 上一题　·　→ 下一题'/.test(src));
+  ok('设置页写了 ← → 的用途', /← → 切栏目/.test(src));
+
+  console.log('\nRESULT: ' + (bad === 0 ? 'PASS' : 'FAIL (' + bad + ')'));
+  process.exit(bad === 0 ? 0 : 1);
+})().catch(e => { console.error('✗ 崩溃：', e && e.stack || e); process.exit(1); });

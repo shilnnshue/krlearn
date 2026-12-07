@@ -261,6 +261,19 @@ input { font-family: inherit; font-size: inherit; }
 .stat2 .s.new .n { color: var(--text); }
 .stat2 .s.zero { background: var(--surface-2); }
 .stat2 .s.zero .n { color: var(--muted); }
+/* 数字格右上角那个 › ：整格是可点的，但格子里只有数字和小字，看着像纯展示。
+   加一个小箭头，等于给「这格能进去」一个视觉凭据。 */
+.stat2 .s { position: relative; }
+.stat2 .s-go {
+  position: absolute; right: 13px; top: 11px;
+  font-size: 15px; line-height: 1; color: var(--muted); opacity: .5;
+  transition: color .15s, opacity .15s, transform .15s;
+}
+.stat2 .s:hover .s-go { color: var(--accent); opacity: 1; transform: translateX(2px); }
+/* 等待复习 = 0 的时候这格没有去处，别让它装成能点的样子（hover 不抬、不投影）。
+   真点下去还是会给一句「现在没有到期的单词」，只是不主动招人点。 */
+.stat2 .s.zero { cursor: default; }
+.stat2 .s.zero:hover { transform: none; box-shadow: var(--shadow); }
 
 .mainbtn { margin-top: 14px; height: 54px; font-size: 16px; border-radius: 15px; }
 /* 主按钮下面那行小字：说明还有多少到期的复习没混进来 */
