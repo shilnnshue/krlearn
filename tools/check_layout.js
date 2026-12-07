@@ -319,8 +319,21 @@ async function shot(cdp, name) {
           // 答掉当前题，再滑走、滑回：应该看到只读回顾，选项不能再点
           await ev(cdp, `(() => { const o = document.querySelector('#study-wrap .opt'); if (o) o.click(); })()`);
           await sleep(220);
-          await swipe(cdp, v.w * 0.78, v.w * 0.22, Y);
-          await swipe(cdp, v.w * 0.24, v.w * 0.78, Y);
+          /* 答完之后「继续」会被滚进可视区（反馈卡比选项高，小屏上按钮本来在区外），
+             版面整体上移，答之前算好的 Y 就落到选项按钮上了。
+             从按钮起手是不接管横向手势的（怕吃掉点击），滑动等于没发生。
+             先把滚动位置还原到顶，再按当前题干位置重算起点。 */
+          const Y2 = await ev(cdp, `(() => {
+            const body = document.querySelector('#study-wrap .study-body');
+            if (body) body.scrollTop = 0;
+            const s = document.querySelector('#study-wrap .q-stem');
+            if (!s) return null;
+            const r = s.getBoundingClientRect();
+            return Math.round(r.top + r.height / 2);
+          })()`);
+          const Y2v = (Y2 != null && Y2 > 0 && Y2 < v.h) ? Y2 : Y;
+          await swipe(cdp, v.w * 0.78, v.w * 0.22, Y2v);
+          await swipe(cdp, v.w * 0.24, v.w * 0.78, Y2v);
           const rv = await ev(cdp, `(() => {
             const w = document.getElementById('study-wrap');
             return { review: !!w.querySelector('.feedback .fb-line'), opts: w.querySelectorAll('.opt').length,
@@ -334,6 +347,46 @@ async function shot(cdp, name) {
         }
         await ev(cdp, `(() => { const b = document.querySelector('#study-wrap [data-ses="close"]'); if (b) b.click(); })()`);
         await sleep(240);
+      }
+
+      /* 4c. 答完题之后「继续」必须整块露在滚动区里。
+         反馈卡比选项高，小屏上按钮会被挤出 .study-body 的滚动区
+         （改前实测 360×640：按钮 602–648，视口只有 640，底边直接切掉），
+         用户够不到按钮 —— 报上来就是一句「答完 → 下一题点不动」。 */
+      await nav(cdp, '#home');
+      await ev(cdp, `(() => { const b = document.querySelector('[data-act="test"]'); if (b) b.click(); })()`);
+      await sleep(340);
+      const didAnswer = await ev(cdp, `(() => {
+        const o = document.querySelector('#study-wrap .opt');
+        if (!o) return false;
+        o.click();
+        return true;
+      })()`);
+      if (!didAnswer) {
+        console.log('  · 没进答题页，跳过「继续」可见性断言');
+      } else {
+        await sleep(560);            // smooth 滚动停下来再量，别量到半路
+        const vis = await ev(cdp, `(() => {
+          const b = document.querySelector('#study-wrap [data-next]');
+          if (!b) return { gone: true };
+          const body = b.closest('.study-body');
+          const rb = b.getBoundingClientRect(), rw = body.getBoundingClientRect();
+          return {
+            top: Math.round(rb.top), bottom: Math.round(rb.bottom),
+            boxTop: Math.round(rw.top), boxBottom: Math.round(rw.bottom),
+            scrolled: Math.round(body.scrollTop),
+          };
+        })()`);
+        if (vis && vis.gone) {
+          console.log('  · 答对了自动跳走，跳过「继续」可见性断言');
+        } else {
+          ok(vis.bottom <= vis.boxBottom + 1 && vis.top >= vis.boxTop - 1,
+            '答完题后「继续」整块露在滚动区里',
+            `按钮 ${vis.top}–${vis.bottom} / 滚动区 ${vis.boxTop}–${vis.boxBottom}，滚了 ${vis.scrolled}`);
+          await shot(cdp, 'resp-' + v.name + '-answered');
+        }
+        await ev(cdp, `(() => { const b = document.querySelector('#study-wrap [data-ses="close"]'); if (b) b.click(); })()`);
+        await sleep(220);
       }
 
       /* 5. 左右滑动 */

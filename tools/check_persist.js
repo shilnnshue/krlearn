@@ -350,6 +350,74 @@ const boot = async (seed, bak) => {
   ok('第八轮没有 JS 报错', s6.errs.length === 0, s6.errs.slice(0, 2).join(' | '));
   w6.close();
 
+  // ---------- 第九轮：经典模式续学，往回翻看到的是「已作答」的只读回顾 ----------
+  // rec 原来只在内存里，续学一清空，往回翻就变成一道没答过的新题 ——
+  // 再答一遍等于同一个词在一轮里判两次。
+  console.log('\n== 第九轮：续学后的「上一题」==');
+  let s7 = await boot(null);
+  let w7 = s7.win, q7 = s7.q, wait7 = s7.wait;
+  const rkey = async k => {
+    w7.document.body.dispatchEvent(new w7.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+    await wait7(260);
+  };
+  await nav7home();
+  async function nav7home() {
+    w7.location.hash = '#home';
+    w7.dispatchEvent(new w7.Event('hashchange'));
+    await wait7(400);
+  }
+  const startBtn = q7('[data-act="start"]');
+  ok('首页有「开始背词」', !!startBtn);
+  if (startBtn) {
+    startBtn.click();
+    await wait7(700);
+    for (let k = 0; k < 3; k++) {
+      const fl = q7('#study-wrap [data-act="flip"]');
+      if (fl) { fl.click(); await wait7(250); }
+      const kn = q7('#study-wrap [data-act="known"]');
+      if (kn) { kn.click(); await wait7(300); }
+      const op = q7('#study-wrap .opt');
+      if (op) { op.click(); await wait7(300); }
+      const tiles = [...w7.document.querySelectorAll('#study-wrap .match-grid .m')];
+      if (tiles.length) {
+        const map = {};
+        tiles.forEach(t => { if (t.classList.contains('done')) return; (map[t.dataset.oid] = map[t.dataset.oid] || []).push(t); });
+        for (const pair of Object.values(map)) { for (const t of pair) { t.click(); await wait7(80); } }
+        await wait7(300);
+      }
+      const nx = q7('#study-wrap [data-next]');
+      if (nx) { nx.click(); await wait7(300); }
+    }
+    const mid7 = JSON.parse(w7.localStorage.getItem(SKEY) || '{}');
+    ok('断点记了「答过哪些题」', !!mid7.sess && Array.isArray(mid7.sess.recSnap) && mid7.sess.recSnap.length >= 2,
+      mid7.sess ? (mid7.sess.recSnap || []).length + ' 题' : '无');
+    const c7 = q7('#study-wrap [data-ses="close"]');
+    if (c7) { c7.click(); await wait7(400); }
+    w7.close();
+
+    s7 = await boot(JSON.stringify(mid7));
+    w7 = s7.win; q7 = s7.q; wait7 = s7.wait;
+    const rb7 = q7('[data-act="resume"]');
+    ok('续学入口在', !!rb7, rb7 ? rb7.textContent.replace(/\s+/g, ' ').trim() : '无');
+    if (rb7) {
+      rb7.click();
+      await wait7(700);
+      // 正面 → 背面 → 出题（正面按 ← 是「不认识」，只有答题面才往回翻）
+      await rkey('ArrowRight');
+      await rkey('ArrowRight');
+      await rkey('ArrowLeft');
+      const tag = ((q7('#study-wrap .q-tag') || {}).textContent || '').trim();
+      ok('续学往回翻是「已作答」的只读回顾', /已作答/.test(tag), tag || '没有 q-tag');
+      const fb = ((q7('#study-wrap .feedback') || {}).textContent || '').replace(/\s+/g, ' ').trim();
+      ok('回顾卡带着当时的选择', /你的选择/.test(fb) || /四组配对完成/.test(fb), fb.slice(0, 40));
+      ok('回顾卡上没有可点的选项', !q7('#study-wrap .opt'));
+      const c8 = q7('#study-wrap [data-ses="close"]');
+      if (c8) { c8.click(); await wait7(300); }
+    }
+  }
+  ok('第九轮没有 JS 报错', s7.errs.length === 0, s7.errs.slice(0, 2).join(' | '));
+  w7.close();
+
   console.log('\n' + (bad ? ('✗ ' + bad + ' 条不通过') : '✓ 学习记忆全部通过'));
   process.exit(bad ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

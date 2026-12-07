@@ -38,7 +38,15 @@ function toast(msg) {
 
 /* ==================== 存储 ==================== */
 const DEFAULTS = {
-  settings: { deck: 'yonsei1', theme: 'auto', accent: 'jade', newPerDay: 20, mode: 'classic', roman: true, showZh: true, autoWord: false, autoSent: false, ttsFallback: true },
+  settings: {
+    deck: 'yonsei1', theme: 'auto', accent: 'jade', newPerDay: 20, mode: 'classic',
+    roman: true, showZh: true,
+    /* 翻面就念一遍单词 —— 这是个韩语背词应用，听发音是核心动作，
+       默认关着的话，翻完一片安静，用户只会以为朗读坏了（报过）。
+       连读例句仍然默认关：每张卡三句话连着念，太吵。 */
+    autoWord: true,
+    autoSent: false, ttsFallback: true,
+  },
   progress: {}, log: {}, notes: {}, sentStar: {}, customDecks: [],
   // 语法「已学会」：{ gid: 时间戳 }。学过的默认从列表里折叠起来，避免每次重头翻。
   grammarDone: {},
@@ -64,8 +72,17 @@ function load() {
       const o = JSON.parse(raw);
       DB = Object.assign({}, DEFAULTS, o);
       DB.settings = Object.assign({}, DEFAULTS.settings, o.settings || {});
+      DB.meta = Object.assign({}, DEFAULTS.meta, o.meta || {});
       ['progress', 'log', 'notes', 'sentStar', 'grammarDone', 'gprog', 'hist'].forEach(k => { DB[k] = o[k] || {}; });
       DB.customDecks = o.customDecks || [];
+      /* 「自动读单词」以前默认是关的，老存档里都写死了 false，光改默认值救不到他们 ——
+         翻面后照样一片安静。这里补一次：没见过这个标记就把开关打开。
+         但如果用户自己动过那个开关（meta.autoTouched），就别再替他改主意。 */
+      if (!DB.meta.autoV) {
+        DB.meta.autoV = 1;
+        if (!DB.meta.autoTouched && DB.settings.autoWord === false) DB.settings.autoWord = true;
+        save();
+      }
     }
   } catch (e) { console.warn('load failed', e); }
 }
@@ -1171,6 +1188,20 @@ function startSession(kind, list, startAt) {
     phase: '', cur: null, quiz: null, marked: false,
     rec: {}, quizOf: {}, stamp: 0, miss: miss0 ? miss0.slice() : []
   });
+  /* 把「上一段已经答过的题」接回来：往回翻看到的是只读回顾，而不是一道没答过的新题。
+     quiz 只留渲染回顾卡要用的字段（type / answerForm），选项表不再还原。 */
+  if (resumeIn && Array.isArray(DB.sess && DB.sess.recSnap)) {
+    DB.sess.recSnap.forEach(pair => {
+      if (!Array.isArray(pair)) return;
+      const idx = pair[0] | 0, r = pair[1] || {};
+      Ses.rec[idx] = {
+        quiz: r.t ? { type: r.t, answerForm: r.f || null } : null,
+        correct: !!r.c,
+        picked: r.p == null ? null : r.p,
+        pickedText: r.pt || '',
+      };
+    });
+  }
   $('#study-wrap').style.display = 'flex';
   nextCard();
 }
@@ -1215,6 +1246,20 @@ function saveSessionPoint() {
     } : null,
     miss: (on.miss || []).slice(0, 80),
     gwrong: (on.gwrong || []).slice(0, 80),
+    /* 答过哪些题也要带上。不存的话，续学之后往回翻，那道题会重新变成「没答」——
+       再答一遍等于同一个词在一轮里判两次（reps 涨两次、错题列表还可能重复）。 */
+    recSnap: on === Ses ? Object.keys(on.rec).map(k => {
+      const r = on.rec[k];
+      if (!r) return null;
+      const q = r.quiz || null;
+      return [+k, {
+        c: r.correct ? 1 : 0,
+        p: r.picked == null ? null : r.picked,
+        t: q ? (q.type || null) : null,
+        f: q ? (q.answerForm || null) : null,
+        pt: q && q.type !== 'match' ? reviewPickText(q, r.picked) : '',
+      }];
+    }).filter(Boolean) : null,
   };
   save();
 }
@@ -1589,7 +1634,9 @@ function renderQuizReview() {
   if (!rec) return renderQuizBody();          // 理论上不会走到
   const w = Ses.cur, q = rec.quiz, ok = rec.correct;
   const isMatch = q && q.type === 'match';
-  const picked = isMatch ? '' : reviewPickText(q, rec.picked);
+  /* 续学接上的回顾卡只有精简版 quiz（没有选项表），当时选的那一项文字
+     得一起存下来，否则「你的选择」那行会空掉。 */
+  const picked = isMatch ? '' : (rec.pickedText || reviewPickText(q, rec.picked));
   const ans = isMatch
     ? '四组配对完成'
     : (q && q.type === 'conj' ? q.answerForm : (w.korean + '　' + w.chinese));
@@ -1783,6 +1830,25 @@ function bindStudy() {
   }
 }
 
+/* 答完题之后把「继续 / 下一题」滚进可视区。
+   反馈卡比选项高，小屏上这枚按钮会被挤出滚动区（360×640 实测：按钮底边 648，
+   视口只有 640），用户看得见「✓ 正确」却够不到按钮，或者只点到被裁掉的一条边 ——
+   就是一句「答完 → 下一题点不动」。
+   block:'nearest' 只保证按钮压到容器边上，下面那层 padding 还是被切掉；
+   按钮本来就是最后一块内容，直接滚到底更干净。 */
+function revealNext(btn) {
+  if (!btn) return;
+  requestAnimationFrame(() => {
+    const body = btn.closest && btn.closest('.study-body');
+    try {
+      if (body && body.scrollTo) body.scrollTo({ top: body.scrollHeight, behavior: 'smooth' });
+      else btn.scrollIntoView({ block: 'nearest' });
+    } catch (e) {
+      try { btn.scrollIntoView({ block: 'nearest' }); } catch (e2) {}
+    }
+  });
+}
+
 function pickOption(btn) {
   if (btn.classList.contains('locked')) return;
   const q = Ses.quiz;
@@ -1830,7 +1896,9 @@ function pickOption(btn) {
     slot.innerHTML = '<div class="feedback ' + (correct ? 'good' : 'bad') + '">' +
       '<div class="fb-line">' + (correct ? '✓ 正确' : '✕ 答错了') + '</div>' + detail + '</div>' +
       '<button class="btn btn-primary btn-block" style="margin-top:12px" data-next="1">继续</button>';
-    slot.querySelector('[data-next]').onclick = () => { Ses.i++; nextCard(); };
+    /* 这里不再挂 onclick：走文件后面的 #fb-slot [data-next] 事件委托，
+       DOM 重建也不会把它变成一枚点不动的死按钮。按钮露不露得出来交给 revealNext。 */
+    revealNext(slot.querySelector('[data-next]'));
   }
   if (correct) {
     const stamp = Ses.stamp;                 // 用户中途滑走就作废这次自动跳转
@@ -1902,7 +1970,8 @@ function finishMatch() {
     '<div class="fb-detail kr">' + esc(w.korean) + '　' + esc(w.chinese) +
     (ok ? '　·　下次复习：' + esc(intervalText(w.id)) : '') + '</div></div>' +
     '<button class="btn btn-primary btn-block" style="margin-top:12px" data-next="1">继续</button>';
-  slot.querySelector('[data-next]').onclick = () => { Ses.i++; nextCard(); };
+  /* 连连看答完之后同理：八块牌面 + 反馈卡在手机上很容易把「继续」顶出可视区 */
+  revealNext(slot.querySelector('[data-next]'));
   if (ok) {
     const stamp = Ses.stamp;
     setTimeout(() => { if (Ses.on && Ses.stamp === stamp && Ses.quiz === q) { Ses.i++; nextCard(); } }, 1500);
@@ -3136,12 +3205,9 @@ function gPick(btn) {
         ${correct ? `<div class="fb-detail">下次复习：${esc(gNextText(g.id))}</div>` : ''}
       </div>
       <button class="btn btn-primary btn-block" style="margin-top:12px" data-g="next">${nextTxt}</button>`;
-    // 反馈卡比选项高，小屏上「下一题」会被挤到可视区外。滚一下让它露出来，
+    // 反馈卡比选项高，小屏上「下一题」会被挤到可视区外。滚到底让它整块露出来，
     // 用户不用自己先划一下再找按钮（多数「点不动」其实点的是露头的一半）。
-    const nb = slot.querySelector('[data-g="next"]');
-    if (nb) requestAnimationFrame(() => {
-      try { nb.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {}
-    });
+    revealNext(slot.querySelector('[data-g="next"]'));
   }
   void isFirst;
 }
@@ -3273,13 +3339,34 @@ function bindGram() {
   }
 }
 
+/* 单词背词的「继续」也走事件委托，理由跟下面语法那条一样：
+   这枚按钮是答完题才动态塞进 #fb-slot 的，只挂 onclick 的话，
+   任何一次 DOM 重建都会让它变成一枚点不动的死按钮 —— 而它恰恰是流程里最关键的下一步。
+   disabled 只是防连点跳题，下一次 renderStudy 会换一个新节点，不影响后续。 */
+document.addEventListener('click', e => {
+  const nb = e.target && e.target.closest ? e.target.closest('#fb-slot [data-next]') : null;
+  /* isConnected：这枚按钮可能已经被上一次 renderStudy 换掉了
+     （答对 1.1 秒后会自动跳下一张），手指落下的那一刻它还在屏幕上，
+     click 派发时却已经是脱离文档的旧节点 —— 再推一次就成了白跳一张。 */
+  if (!nb || nb.disabled || !nb.isConnected || !Ses.on) return;
+  /* 委托是在捕获阶段、注册得比下面「吃掉滑动尾巴」那条更早，
+     所以这里得自己判一次：滑动刚结束补发的那一下，不能顺手把下一张也推过去。 */
+  if (swallowClick > 0 && Date.now() < swallowUntil) { swallowClick = 0; return; }
+  e.preventDefault();
+  e.stopPropagation();
+  nb.disabled = true;
+  Ses.i++;
+  nextCard();
+}, true);
+
 /* 「下一题 / 看结果」用事件委托兜底。
    这枚按钮是答完题才动态塞进 #fb-slot 的，只挂 onclick 的话，任何一次 DOM 重建
    都会让它变成一个点不动的死按钮 —— 而它恰恰是流程里最关键的下一步。
    委托在捕获阶段接住，disabled 防连点跳题。 */
 document.addEventListener('click', e => {
   const nb = e.target && e.target.closest ? e.target.closest('#fb-slot [data-g="next"]') : null;
-  if (!nb || nb.disabled || !GSes.on) return;
+  if (!nb || nb.disabled || !nb.isConnected || !GSes.on) return;
+  if (swallowClick > 0 && Date.now() < swallowUntil) { swallowClick = 0; return; }
   e.preventDefault();
   e.stopPropagation();
   nb.disabled = true;                       // 连点两下不该跳两题
@@ -3673,6 +3760,7 @@ function bindView() {
     b.onclick = () => {
       const k = b.dataset.tg;
       DB.settings[k] = !DB.settings[k];
+      if (k === 'autoWord') DB.meta.autoTouched = 1;   // 用户自己动过，以后别再替他改默认值
       save();
       b.classList.toggle('on', !!DB.settings[k]);
       toast(DB.settings[k] ? '已开启' : '已关闭');
@@ -4183,6 +4271,11 @@ function swipeIgnored(t) {
 }
 
 document.addEventListener('touchstart', e => {
+  /* 上一笔滑动留下的「吃掉紧随其后的那个 click」标记，遇到新手势就作废。
+     滑动结束时浏览器补发的那个 click 会紧跟着过来（几毫秒内），照吃不误；
+     但手指真的又按下来了，说明这是一次新的点击，不该被上一笔连坐。
+     以前只按 400ms 时间窗判，滑完一页顺手点「继续」经常点不动 —— 就是这个窗在吞。 */
+  swallowClick = 0;
   if (e.touches.length !== 1) { G = null; return; }
   const t = e.target, p = e.touches[0];
   const study = !!t.closest('#study-wrap');

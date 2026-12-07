@@ -265,6 +265,36 @@ const BASE = process.env.KR_BASE || 'http://127.0.0.1:8765/index.html';
     if (gc2) { gc2.click(); await wait(300); }
   }
 
+  // ---- ⑤-c 答完题 →「继续」----
+  //
+  // 这枚按钮是答完题才塞进 #fb-slot 的。以前只挂 onclick：DOM 一旦重建
+  // （切模式、翻回来重绘、续学接回）它就成了一枚点不动的死按钮 —— 用户报的
+  // 「答完 → 下一题点不动」就是这一类。现在统一走 document 上的事件委托，
+  // 这里钉住两件事：按钮上没有内联 onclick；点一下确实进下一题。
+  console.log('\n== 答完题 →「继续」==');
+  await nav('home');
+  const tbtn = q('[data-act="test"]');
+  if (!tbtn) { ok('首页有「词汇测试」', false); }
+  else {
+    tbtn.click();
+    await wait(520);
+    const topt = q('#study-wrap .opt');
+    if (!topt) { ok('词汇测试直接出题', false); }
+    else {
+      const tq0 = step();
+      topt.click();
+      await wait(320);
+      const tnx = q('#study-wrap [data-next]');
+      ok('答完有「继续」', !!tnx, tnx ? (tnx.textContent || '').trim() : '没找到');
+      ok('「继续」不挂内联 onclick（走全局委托）', !!tnx && tnx.onclick === null,
+        tnx ? String(tnx.onclick) : '');
+      if (tnx) { tnx.click(); await wait(360); }
+      ok('点「继续」进下一题', step() === tq0 + 1, tq0 + ' → ' + step());
+    }
+    const tclose = q('#study-wrap [data-ses="close"]');
+    if (tclose) { tclose.click(); await wait(300); }
+  }
+
   // ---- 全跳过：结算页不能给「0%」这种假评分 ----
   //
   // 经典模式下每张卡是「正面 → 背面 → 一道测验」，测验面上按 → 是「跳过」。

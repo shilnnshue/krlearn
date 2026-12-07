@@ -91,8 +91,8 @@ else echo "跳过（服务未启动）"; FAIL=1; fi
 line "== 10/13 赞赏页（收款码缺失时的降级）=="
 if [ "$SERVED" = "1" ]; then run_node tools/check_pay.js 12; else echo "跳过（服务未启动）"; FAIL=1; fi
 
-line "== 11/13 朗读兜底（缺音频才念 / 被拦不念 / 关掉不念 / 有音频不念）=="
-if [ "$SERVED" = "1" ]; then run_node tools/check_tts.js 26; else echo "跳过（服务未启动）"; FAIL=1; fi
+line "== 11/13 朗读（缺音频才念 / 被拦不念 / 关掉不念 / 有音频不念 / 翻面默认自动读）=="
+if [ "$SERVED" = "1" ]; then run_node tools/check_tts.js 34; else echo "跳过（服务未启动）"; FAIL=1; fi
 
 line "== 12/13 多设备布局（手机 / iPad / 桌面 · 触控目标 · 左右滑动）=="
 # 这一段自己 spawn 无头 Chrome，不依赖已开的浏览器；截图落在 shots/resp-*.png
