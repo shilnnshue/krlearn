@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """生成 letters.json / words.json / decks.json"""
-import json, os, sys
+import json, os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "data")
@@ -321,14 +321,42 @@ POS_MAP = {
 }
 # 国语院等级 → TOPIK 语义档位：A 初级 / B 中级 / C 高级
 GRADE_TOPIK = {"A": 1, "B": 3, "C": 5}
-_have_ko = {w["korean"] for w in words}
+# ---- 国语院 5,965 行怎么并进词库 ----
+# 官方表是按「词性 / 义项」登记的：同一个写法会出现好几行，还可能跨等级
+# （싸다 = 包 B + 便宜 A，타다 = 乘坐 A + 燃烧 C）。所以不能用一个
+# 「词形 → 等级」的字典，得把每一行都留着 —— 回填人工词等级要用，
+# 判断「这个等级的词形收全了没有」也要用。
+_GRADE_ROWS = {}           # 词形 → [(等级, 词性, 释义), ...]
+_hand_by_ko = {}           # 词形 → 精选词条目（人工那版带 3 条分级例句 + 变位）
+for _w in words:
+    _hand_by_ko.setdefault(_w["korean"], []).append(_w)
+
+
+def _sense_parts(s):
+    """把中文释义拆成词元：先去掉括号里的补充说明，再按顿号逗号斜杠切开。
+    「抽（烟）、生（火）」→ ['抽', '生']"""
+    s = re.sub(r"[（(][^）)]*[）)]", "", s or "")
+    return [x for x in re.split(r"[、，,/／·;；\s]+", s) if x]
+
+
+def _same_sense(a, b):
+    """两条中文释义算不算同一个义项。只用来挑「人工词该算哪一级」，
+    不拿它做去重 —— 「感到 / 感觉」「状况 / 情况」这种译法差异判不准，
+    宁可多留一条官方义项，也不要把不同意思合成一条。"""
+    A, B = _sense_parts(a), _sense_parts(b)
+    if not A or not B:
+        return False
+    return any(x == y or x in y or y in x for x in A for y in B)
+
+
 _n_nikl = 0
 _n_dup = 0
-_GRADE_BY_KO = {}          # 官方表里每个词形属于哪一级（A/B/C），回填人工词用
+_n_extra = 0
 if os.path.exists(NIKL_CSV):
     import csv as _csv
+    # 第一遍：只建索引，顺便把「同形 + 同词性 + 同释义」的重复登记剔掉
     _seen = set()
-    _rows = []
+    _valid = []
     with open(NIKL_CSV, encoding="utf-8-sig") as _f:
         for _row in _csv.DictReader(_f):
             _ko = _row["word"].strip()
@@ -339,20 +367,59 @@ if os.path.exists(NIKL_CSV):
             if not _pos or not _ko or not _zh or not _ex:
                 continue
             _g = _row["nikl_grade"][:1] or "A"
-            _GRADE_BY_KO.setdefault(_ko, _g)
-            if _ko in _have_ko:          # 精选词已覆盖，保留人工那版（3 条分级例句 + 变位）
-                continue
-            # 只有「同形 + 同词性 + 同释义」才算重复；있다 的「有 / 待着 / 正在进行」
-            # 是三个不同用法，必须各自留一条，靠词性区分。
+            _GRADE_ROWS.setdefault(_ko, []).append((_g, _pos, _zh))
             _key = (_ko, _pos, _zh)
             if _key in _seen:
                 _n_dup += 1
                 continue
             _seen.add(_key)
+            _valid.append((_g, _ko, _zh, _pos, _ex, _ez))
+
+    # ---- 给人工精选词回填国语院等级（必须在并库之前）----
+    # 315 个精选词里有 310 个也在官方表里，但之前只有官方那批写了 level，
+    # 于是「国语院 A 级基础」漏掉一大截。
+    # 回填不能只按词形取第一行：싸다 在官方表里先出现「包 B」再出现「便宜 A」，
+    # 取第一条会把「便宜」标成 B 级。这里先按词性 + 释义找对得上的那行，
+    # 找不到退到同词性，再找不到取该词形的最低一级。
+    _n_lv = 0
+    for _w in words:
+        if _w.get("level"):
+            continue
+        _rs = _GRADE_ROWS.get(_w["korean"]) or []
+        if not _rs:
+            continue
+        _hit = [g for g, p, z in _rs if p == _w["pos"] and _same_sense(_w["chinese"], z)]
+        if not _hit:
+            _hit = [g for g, p, z in _rs if p == _w["pos"]]
+        if not _hit:
+            _hit = [g for g, _, _ in _rs]
+        _w["level"] = sorted(_hit, key=lambda x: "ABC".index(x) if x in "ABC" else 9)[0]
+        _n_lv += 1
+    print("人工词回填国语院等级:", _n_lv, "条")
+
+    # 第二遍：并库
+    _rows = []
+    _extra = []      # 精选词已占了这个写法、但别的等级还空着的官方行
+    for _g, _ko, _zh, _pos, _ex, _ez in _valid:
+        _hs = _hand_by_ko.get(_ko)
+        if _hs:
+            # 精选词已经有这个写法：人工那版带 3 条分级例句 + 变位，优先保留。
+            # 但同形的其它等级不能整条跳过 —— 以前按词形一刀切，
+            # 싸다(便宜, A) 在库里、官方 B 级的 싸다(包) 就永远进不来，
+            # 结果 B/C 词本各缺十几个词形。
+            # 现在只跳过「人工词已经占了这个等级」的行，其它等级照收。
+            if any(h.get("level") == _g for h in _hs):
+                continue
+            _extra.append((_g, _ko, _zh, _pos, _ex, _ez))
+        else:
             _rows.append((_g, _ko, _zh, _pos, _ex, _ez))
+
     # A → B → C 排序，让 id 递增顺序跟难度一致
     _rows.sort(key=lambda r: "ABC".index(r[0]) if r[0] in "ABC" else 9)
-    for _g, _ko, _zh, _pos, _ex, _ez in _rows:
+    # 精选词的同形补充义项排在最后：前面那批的 id 一个都不能动 ——
+    # mp3 文件名用的就是 id，重排一次就要把几千条音频全部重生成。
+    _extra.sort(key=lambda r: "ABC".index(r[0]) if r[0] in "ABC" else 9)
+    for _i, (_g, _ko, _zh, _pos, _ex, _ez) in enumerate(_rows + _extra):
         words.append({
             "id": "w%04d" % (len(words) + 1), "korean": _ko, "chinese": _zh, "pos": _pos,
             "topik": GRADE_TOPIK.get(_g, 1), "irregular": "none", "src": "nikl",
@@ -360,23 +427,10 @@ if os.path.exists(NIKL_CSV):
             "examples": [{"ko": _ex, "zh": _ez, "level": 1}],
         })
         _n_nikl += 1
-print("国语院全表补入:", _n_nikl, "词（跳过完全重复 %d 条）" % _n_dup)
-
-# ---- 给人工精选词回填国语院等级 ----
-# 315 个精选词里有 310 个也在官方表里，但之前只有官方那批写了 level，
-# 于是「国语院 A 级基础」只收了 709 条，而官方 A 级去重后有 881 个词形 ——
-# 用户看到的是「A 级词表怎么比官方少一大截」。
-# 回填后 A/B/C 三本才是完整的考试范围；人工那版仍保留 3 条分级例句 + 变位，
-# 只是多了个等级标记，词条本身不动。
-_n_lv = 0
-for _w in words:
-    if _w.get("level"):
-        continue
-    _g = _GRADE_BY_KO.get(_w["korean"])
-    if _g:
-        _w["level"] = _g
-        _n_lv += 1
-print("人工词回填国语院等级:", _n_lv, "条")
+        if _i >= len(_rows):
+            _n_extra += 1
+    print("国语院全表补入:", _n_nikl, "词（跳过完全重复 %d 条，精选词同形补充义项 %d 条）"
+          % (_n_dup, _n_extra))
 
 # 官方全表并入之后再落盘，否则 words.json 会缺这批
 with open(os.path.join(DATA, "words.json"), "w", encoding="utf-8") as f:

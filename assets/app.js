@@ -1384,9 +1384,9 @@ function renderStudy() {
           <button class="btn btn-ghost" data-act="unknown">不认识</button>
           <button class="btn btn-primary" data-act="known">认识，测一下</button>
         </div>`}
-        <div style="text-align:center;margin-top:10px">
-          <button class="btn" style="height:32px;font-size:13px;color:var(--muted)" data-act="note">＋ 记笔记</button>
-          <button class="btn" style="height:32px;font-size:13px;color:var(--muted)" data-act="star">${DB.progress[w.id] && DB.progress[w.id].starred ? '★ 已收藏' : '☆ 收藏'}</button>
+        <div class="mini-acts">
+          <button class="btn btn-chip" data-act="note">＋ 记笔记</button>
+          <button class="btn btn-chip" data-act="star">${DB.progress[w.id] && DB.progress[w.id].starred ? '★ 已收藏' : '☆ 收藏'}</button>
         </div>
       </div>`;
   } else if (Ses.phase === 'quick') {
@@ -2250,6 +2250,8 @@ function viewDecks() {
     }).join('')}
   </div>
   <div class="lib-hint" style="margin-top:10px">同形词按一个词算 —— <span class="kr">그</span> 既是「那个」也是「他」，背过一次就不再当新词出。</div>
+  <div class="lib-hint" style="margin-top:6px">国语院原表 5,965 行是按词性分别登记的（<span class="kr">있다</span> 一个词就占 3 行：有 / 待着 / 正在），
+    按写法合并后是 5,543 个词形；这里按词形算，再加 5 个常用自选词，合计 <b>${ls.all}</b> 个。</div>
   <div class="sec-title">自定义导入</div>
   <div class="card">
     <div class="row click" data-act="import">

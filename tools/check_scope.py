@@ -72,21 +72,34 @@ print("=" * 68)
 print("二、对照国语院《한국어 학습용 어휘 목록》")
 print("=" * 68)
 rows = list(csv.DictReader(io.open(CSV_PATH, encoding="utf-8-sig")))
-csv_grade = {}
+# 官方表按「词性 / 义项」登记，同一个写法会有好几行，还可能跨等级
+# （싸다 = 包 B + 便宜 A，타다 = 乘坐 A + 燃烧 C）。所以每一级各存一个词形集合，
+# 不能用一个「词形 → 等级」的字典 —— 字典会把跨级的词压成一条，
+# A 级分母凭空少十几个，看着像「收全了」，其实没核对到。
+by_lv = {"A": set(), "B": set(), "C": set()}
+seen_sense = {}        # (词形, 词性, 释义) → 等级
+cross_same = set()     # 跨等级重复登记、词性释义完全一样的词形（공기 这种）
 for r in rows:
     ko = r["word"].strip()
-    if ko:
-        csv_grade.setdefault(ko, r["nikl_grade"][:1] or "A")
+    if not ko:
+        continue
+    g = r["nikl_grade"][:1] or "A"
+    by_lv.setdefault(g, set()).add(ko)
+    key = (ko, r["pos"], r["meaning"].strip())
+    if key in seen_sense and seen_sense[key] != g:
+        cross_same.add(ko)
+    seen_sense.setdefault(key, g)
+
+all_forms = set().union(*by_lv.values())
 have = set(w["korean"] for w in words)
-missing = [(ko, g) for ko, g in csv_grade.items() if ko not in have]
-print("官方表 %d 行 / 去重后 %d 个词形" % (len(rows), len(csv_grade)))
+missing = sorted(all_forms - have)
+print("官方表 %d 行 / 去重后 %d 个词形" % (len(rows), len(all_forms)))
 print("词库覆盖 %d 个（%.1f%%），缺 %d 个"
-      % (len(csv_grade) - len(missing), 100.0 * (len(csv_grade) - len(missing)) / len(csv_grade),
-         len(missing)))
+      % (len(all_forms) - len(missing),
+         100.0 * (len(all_forms) - len(missing)) / max(1, len(all_forms)), len(missing)))
 for lv in ("A", "B", "C"):
-    tot = sum(1 for g in csv_grade.values() if g == lv)
-    miss = [ko for ko, g in missing if g == lv]
-    print("  %s 级：官方 %d ｜ 缺 %d%s" % (lv, tot, len(miss),
+    miss = sorted(by_lv[lv] - have)
+    print("  %s 级：官方 %d ｜ 缺 %d%s" % (lv, len(by_lv[lv]), len(miss),
                                         ("　" + "、".join(miss[:12])) if miss else ""))
 if missing:
     fail("国语院表缺 %d 个词形" % len(missing))
@@ -102,21 +115,26 @@ for d in decks:
         if w:
             kos.add(w["korean"])
     print("  %-14s %5d / %5d" % (d["name"], len(ids), len(kos)))
+
 # 分母用「官方表该等级的不重复词形数」。官方 A 级 982 行里 있다/하다 这类
-# 一词多性会重复登记，去重后是 881 个词形 —— 拿 982 当分母永远差 100，
+# 一词多性会重复登记，去重后是 894 个词形 —— 拿 982 当分母永远差 88，
 # 那是自己吓自己。
+# 공기 这种「同一词性同一释义在 B、C 各登记一次」的，只算一次，
+# 词库里也只会有一条 —— 不能因为它在 C 级词本里找不到就判缺。
 for lv in ("A", "B", "C"):
     d = deckmap.get("nikl" + lv)
     if not d:
         continue
-    target = sum(1 for g in csv_grade.values() if g == lv)
     kos = set(byid[i]["korean"] for i in d["words"] if i in byid)
+    target = len(by_lv[lv] - cross_same)
     gap = target - len(kos)
     if gap > 0:
         fail("国语院 %s 级词本只有 %d 个词形，官方该级去重后 %d 个，缺 %d"
              % (lv, len(kos), target, gap))
     else:
         print("  国语院 %s 级词本 %d 个词形 ≥ 官方 %d 个 ✓" % (lv, len(kos), target))
+if cross_same:
+    print("  跨等级重复登记（同词性同释义，只收一条）：" + "、".join(sorted(cross_same)))
 
 # ------------------------------------------------------------ 3. 重复与缺字段
 print()

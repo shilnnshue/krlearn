@@ -181,6 +181,18 @@ input { font-family: inherit; font-size: inherit; }
 .btn-block { display: flex; width: 100%; }
 .btn:disabled { opacity: .4; pointer-events: none; }
 
+/* 卡片背面底部那两个小动作（记笔记 / 收藏）。
+   它们以前只挂了 .btn，而 .btn 默认既没底色也没边框 —— 在手机上就是两行灰字，
+   看着像说明文字，根本不像能点。给一个明确的胶囊外形：有边、有底、按压有反馈。 */
+.btn-chip {
+  height: 38px; padding: 0 16px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface);
+  color: var(--text-2); font-size: 13px; font-weight: 500;
+}
+.btn-chip:hover { border-color: var(--accent); color: var(--accent); }
+.btn-chip:active { transform: scale(.97); }
+.mini-acts { display: flex; gap: 10px; justify-content: center; margin-top: 12px; }
+
 /* 播放小按钮 */
 .spk {
   display: inline-grid; place-items: center; width: 30px; height: 30px;

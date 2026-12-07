@@ -4447,7 +4447,7 @@
     "level": 3
    }
   ],
-  "level": "A"
+  "level": "B"
  },
  {
   "id": "w0166",
@@ -8200,7 +8200,7 @@
     "level": 3
    }
   ],
-  "level": "B"
+  "level": "A"
  },
  {
   "id": "w0305",
@@ -8362,7 +8362,7 @@
     "level": 3
    }
   ],
-  "level": "C"
+  "level": "A"
  },
  {
   "id": "w0311",
@@ -103882,6 +103882,380 @@
    {
     "ko": "한반도는 동아시아의 중요한 지역입니다.",
     "zh": "韩半岛是东亚的重要地区。",
+    "level": 1
+   }
+  ]
+ },
+ {
+  "id": "w5927",
+  "korean": "버리다",
+  "chinese": "（表动作完成）…掉、…完",
+  "pos": "补助谓词",
+  "topik": 1,
+  "irregular": "none",
+  "src": "nikl",
+  "level": "A",
+  "examples": [
+   {
+    "ko": "친구가 먹어버렸어요.",
+    "zh": "朋友吃掉了。",
+    "level": 1
+   }
+  ]
+ },
+ {
+  "id": "w5928",
+  "korean": "싸다",
+  "chinese": "包、包裹",
+  "pos": "动词",
+  "topik": 3,
+  "irregular": "none",
+  "src": "nikl",
+  "level": "B",
+  "examples": [
+   {
+    "ko": "선물을 예쁜 보자기에 쌌다.",
+    "zh": "用漂亮的布把礼物包了起来。",
+    "level": 1
+   }
+  ]
+ },
+ {
+  "id": "w5929",
+  "korean": "묻다",
+  "chinese": "沾上、粘上",
+  "pos": "动词",
+  "topik": 3,
+  "irregular": "none",
+  "src": "nikl",
+  "level": "B",
+  "examples": [
+   {
+    "ko": "바지에 진흙이 묻어 있었다.",
+    "zh": "裤子上沾上了泥土。",
+    "level": 1
+   }
+  ]
+ },
+ {
+  "id": "w5930",
+  "korean": "쉬다",
+  "chinese": "喘气、呼吸",
+  "pos": "动词",
+  "topik": 3,
+  "irregular": "none",
+  "src": "nikl",
+  "level": "B",
+  "examples": [
+   {
+    "ko": "정신을 가다듬으려면 깊게 숨을 쉬어야 해요.",
+    "zh": "要镇定精神，需要深呼吸。",
+    "level": 1
+   }
+  ]
+ },
+ {
+  "id": "w5931",
+  "korean": "아이",
+  "chinese": "哎呀",
+  "pos": "感叹词",
+  "topik": 3,
+  "irregular": "none",
+  "src": "nikl",
+  "level": "B",
+  "examples": [
+   {
+    "ko": "아이, 이 아이가 정말 문제야.",
+    "zh": "哎呀，这孩子真是个问题。",
+    "level": 1
+   }
+  ]
+ },
+ {
+  "id": "w5932",
+  "korean": "부르다",
+  "chinese": "饱、鼓起",
+  "pos": "形容词",
+  "topik": 3,
+  "irregular": "none",
+  "src": "nikl",
+  "level": "B",
+  "examples": [
+   {
+    "ko": "밥을 많이 먹어서 배가 부르다.",
+    "zh": "吃了很多米饭，肚子饱了。",
+    "level": 1
+   }
+  ]
+ },
+ {
+  "id": "w5933",
+  "korean": "밝다",
+  "chinese": "照亮、发光",
+  "pos": "动词",
+  "topik": 3,
+  "irregular": "none",
+  "src": "nikl",
+  "level": "B",
+  "examples": [
+   {
+    "ko": "오늘 해는 유독 밝게 나왔다.",
+    "zh": "今天太阳格外明亮。",
+    "level": 1
+   }
+  ]
+ },
+ {
+  "id": "w5934",
+  "korean": "쓰다",
+  "chinese": "苦",
+  "pos": "形容词",
+  "topik": 3,
+  "irregular": "none",
+  "src": "nikl",
+  "level": "B",
+  "examples": [
+   {
+    "ko": "나물이 쓰면 먹기 어렵다.",
+    "zh": "野菜如果苦的话就难吃。",
+    "level": 1
+   }
+  ]
+ },
+ {
+  "id": "w5935",
+  "korean": "타다",
+  "chinese": "燃烧、着火",
+  "pos": "动词",
+  "topik": 5,
+  "irregular": "none",
+  "src": "nikl",
+  "level": "C",
+  "examples": [
+   {
+    "ko": "겨울밤 난로 안에서 장작이 활활 타오르는 모습이 정말 아름다워요.",
+    "zh": "冬天的夜晚，炉子里木柴熊熊燃烧的样子真的很美。",
+    "level": 1
+   }
+  ]
+ },
+ {
+  "id": "w5936",
+  "korean": "짜다",
+  "chinese": "系、绑",
+  "pos": "动词",
+  "topik": 5,
+  "irregular": "none",
+  "src": "nikl",
+  "level": "C",
+  "examples": [
+   {
+    "ko": "회의에서 좋은 계획을 짜고 시작하기로 했다.",
+    "zh": "我们在会议上制定了一个好计划，准备开始实施",
+    "level": 1
+   }
+  ]
+ },
+ {
+  "id": "w5937",
+  "korean": "묻다",
+  "chinese": "埋葬、埋",
+  "pos": "动词",
+  "topik": 5,
+  "irregular": "none",
+  "src": "nikl",
+  "level": "C",
+  "examples": [
+   {
+    "ko": "장례식이 끝난 후 그를 이 무덤에 묻었다.",
+    "zh": "葬礼结束后，他被埋在这个坟墓里。",
+    "level": 1
+   }
+  ]
+ },
+ {
+  "id": "w5938",
+  "korean": "짜다",
+  "chinese": "拧、绞",
+  "pos": "动词",
+  "topik": 5,
+  "irregular": "none",
+  "src": "nikl",
+  "level": "C",
+  "examples": [
+   {
+    "ko": "젖은 수건을 힘껏 짜서 물을 빼냈다.",
+    "zh": "我用力拧干湿毛巾来去除水分",
+    "level": 1
+   }
+  ]
+ },
+ {
+  "id": "w5939",
+  "korean": "바람",
+  "chinese": "愿望、希望",
+  "pos": "名词",
+  "topik": 5,
+  "irregular": "none",
+  "src": "nikl",
+  "level": "C",
+  "examples": [
+   {
+    "ko": "내 바람은 언젠가 선생님이 되는 것입니다.",
+    "zh": "我的愿望是有一天成为老师。",
+    "level": 1
+   }
+  ]
+ },
+ {
+  "id": "w5940",
+  "korean": "회의",
+  "chinese": "怀疑",
+  "pos": "名词",
+  "topik": 5,
+  "irregular": "none",
+  "src": "nikl",
+  "level": "C",
+  "examples": [
+   {
+    "ko": "그는 그 계획에 대해 회의를 품고 있습니다.",
+    "zh": "他对那个计划抱有怀疑。",
+    "level": 1
+   }
+  ]
+ },
+ {
+  "id": "w5941",
+  "korean": "걷다",
+  "chinese": "卷、卷起",
+  "pos": "动词",
+  "topik": 5,
+  "irregular": "none",
+  "src": "nikl",
+  "level": "C",
+  "examples": [
+   {
+    "ko": "소매를 걷으면 팔이 드러납니다.",
+    "zh": "卷起袖子可以露出手臂。",
+    "level": 1
+   }
+  ]
+ },
+ {
+  "id": "w5942",
+  "korean": "시장",
+  "chinese": "市长",
+  "pos": "名词",
+  "topik": 5,
+  "irregular": "none",
+  "src": "nikl",
+  "level": "C",
+  "examples": [
+   {
+    "ko": "시장은 도시의 발전을 위해 많은 정책을 펼쳤습니다.",
+    "zh": "市长推出了许多城市发展政策。",
+    "level": 1
+   }
+  ]
+ },
+ {
+  "id": "w5943",
+  "korean": "타다",
+  "chinese": "赚、获得",
+  "pos": "动词",
+  "topik": 5,
+  "irregular": "none",
+  "src": "nikl",
+  "level": "C",
+  "examples": [
+   {
+    "ko": "직원들이 회사에서 정해진 날에 월급을 탔어요.",
+    "zh": "员工在公司规定的日期领到了月薪。",
+    "level": 1
+   }
+  ]
+ },
+ {
+  "id": "w5944",
+  "korean": "타다",
+  "chinese": "掺、兑",
+  "pos": "动词",
+  "topik": 5,
+  "irregular": "none",
+  "src": "nikl",
+  "level": "C",
+  "examples": [
+   {
+    "ko": "혼이 난 아이의 뺨이 빨갛게 타올라서 눈물까지 흘렀어요.",
+    "zh": "被批评的孩子脸蛋通红，眼泪也流了下来。",
+    "level": 1
+   }
+  ]
+ },
+ {
+  "id": "w5945",
+  "korean": "자리",
+  "chinese": "垫子",
+  "pos": "名词",
+  "topik": 5,
+  "irregular": "none",
+  "src": "nikl",
+  "level": "C",
+  "examples": [
+   {
+    "ko": "할머니가 손님을 위해 자리를 깔았어요.",
+    "zh": "奶奶为客人铺了垫子。",
+    "level": 1
+   }
+  ]
+ },
+ {
+  "id": "w5946",
+  "korean": "걷다",
+  "chinese": "收、收衣服",
+  "pos": "动词",
+  "topik": 5,
+  "irregular": "none",
+  "src": "nikl",
+  "level": "C",
+  "examples": [
+   {
+    "ko": "빨래를 걷으려면 날씨가 좋아야 합니다.",
+    "zh": "天气好才能收衣服。",
+    "level": 1
+   }
+  ]
+ },
+ {
+  "id": "w5947",
+  "korean": "지우다",
+  "chinese": "让…背负、使承担",
+  "pos": "动词",
+  "topik": 5,
+  "irregular": "none",
+  "src": "nikl",
+  "level": "C",
+  "examples": [
+   {
+    "ko": "여행을 끝내고 큰 짐을 지웠다",
+    "zh": "旅行结束后卸下了重担。",
+    "level": 1
+   }
+  ]
+ },
+ {
+  "id": "w5948",
+  "korean": "먹다",
+  "chinese": "耳聋、失聪",
+  "pos": "动词",
+  "topik": 5,
+  "irregular": "none",
+  "src": "nikl",
+  "level": "C",
+  "examples": [
+   {
+    "ko": "학생들이 선생님 말씀에 귀를 먹으며 집중했다.",
+    "zh": "同学们听老师讲话时耳朵像聋了一样，但仍然很专注。",
     "level": 1
    }
   ]
