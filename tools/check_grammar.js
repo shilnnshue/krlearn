@@ -314,7 +314,9 @@ const BASE = 'http://127.0.0.1:8765/index.html';
   if (cov.total && cov.hit < cov.total) {
     hlBad++;
     console.log('    ✗ 有 ' + (cov.total - cov.hit) + ' 句标不到：');
-    cov.miss.slice(0, 8).forEach(x => console.log('      ' + x));
+    // KR_HL_ALL=1 时把全部标不到的句子打出来 —— 补 hi 字段时要照着它改
+    const lim = process.env.KR_HL_ALL ? cov.miss.length : 8;
+    cov.miss.slice(0, lim).forEach(x => console.log('      ' + x));
   }
 
   console.log('\nJS 错误：', errs.length ? errs.slice(0, 3) : '无');

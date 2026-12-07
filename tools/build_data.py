@@ -324,6 +324,7 @@ GRADE_TOPIK = {"A": 1, "B": 3, "C": 5}
 _have_ko = {w["korean"] for w in words}
 _n_nikl = 0
 _n_dup = 0
+_GRADE_BY_KO = {}          # 官方表里每个词形属于哪一级（A/B/C），回填人工词用
 if os.path.exists(NIKL_CSV):
     import csv as _csv
     _seen = set()
@@ -337,6 +338,8 @@ if os.path.exists(NIKL_CSV):
             _ez = _row["example_translation"].strip()
             if not _pos or not _ko or not _zh or not _ex:
                 continue
+            _g = _row["nikl_grade"][:1] or "A"
+            _GRADE_BY_KO.setdefault(_ko, _g)
             if _ko in _have_ko:          # 精选词已覆盖，保留人工那版（3 条分级例句 + 变位）
                 continue
             # 只有「同形 + 同词性 + 同释义」才算重复；있다 的「有 / 待着 / 正在进行」
@@ -346,7 +349,6 @@ if os.path.exists(NIKL_CSV):
                 _n_dup += 1
                 continue
             _seen.add(_key)
-            _g = _row["nikl_grade"][:1] or "A"
             _rows.append((_g, _ko, _zh, _pos, _ex, _ez))
     # A → B → C 排序，让 id 递增顺序跟难度一致
     _rows.sort(key=lambda r: "ABC".index(r[0]) if r[0] in "ABC" else 9)
@@ -359,6 +361,22 @@ if os.path.exists(NIKL_CSV):
         })
         _n_nikl += 1
 print("国语院全表补入:", _n_nikl, "词（跳过完全重复 %d 条）" % _n_dup)
+
+# ---- 给人工精选词回填国语院等级 ----
+# 315 个精选词里有 310 个也在官方表里，但之前只有官方那批写了 level，
+# 于是「国语院 A 级基础」只收了 709 条，而官方 A 级去重后有 881 个词形 ——
+# 用户看到的是「A 级词表怎么比官方少一大截」。
+# 回填后 A/B/C 三本才是完整的考试范围；人工那版仍保留 3 条分级例句 + 变位，
+# 只是多了个等级标记，词条本身不动。
+_n_lv = 0
+for _w in words:
+    if _w.get("level"):
+        continue
+    _g = _GRADE_BY_KO.get(_w["korean"])
+    if _g:
+        _w["level"] = _g
+        _n_lv += 1
+print("人工词回填国语院等级:", _n_lv, "条")
 
 # 官方全表并入之后再落盘，否则 words.json 会缺这批
 with open(os.path.join(DATA, "words.json"), "w", encoding="utf-8") as f:

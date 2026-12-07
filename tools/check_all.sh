@@ -29,13 +29,25 @@ run_node() {   # $1=脚本  $2=回显行数
   [ "$rc" = "0" ] || FAIL=1
 }
 
-line "== 1/12 数据自检（结构 + 音频文件 + 指纹 + 语法 + 点词表）=="
+line "== 1/12 数据自检（结构 + 音频 + 指纹 + 考试范围覆盖 + 点词表）=="
 if "$PY" tools/check_data.py; then :; else FAIL=1; fi
 # 语法例句点词用的词形表：覆盖率 / 切完拼回一字不差 / 体积
 out=$("$PY" tools/check_lex.py 2>&1); rc=$?
 printf '%s
 ' "$out" | grep -E '词形表|覆盖|✗|RESULT'
 [ "$rc" = "0" ] || FAIL=1
+
+# 考试范围覆盖：国语院 5,965 词分级表逐条比对 + TOPIK 语法清单。
+# 过了只打几行覆盖数字，没过把整份报告打出来（缺哪些词、缺哪条语法）。
+out=$("$PY" tools/check_scope.py 2>&1); rc=$?
+if [ "$rc" = "0" ]; then
+  printf '%s
+' "$out" | grep -E '官方表|级：|清单 [0-9]+ 条|RESULT'
+else
+  printf '%s
+' "$out"
+  FAIL=1
+fi
 
 SERVED=0
 # 注意：Windows 版 curl 写 /dev/null 会报 rc=23（Write error），必须让 shell 重定向

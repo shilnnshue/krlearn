@@ -1,6 +1,7 @@
 // 语法背诵模式回归：入口 → 讲解卡 → 测验 → 反馈 → 结算 → 进度落盘
 // 用法：node tools/check_gstudy.js（需要本地服务跑在 8765）
 const { JSDOM, VirtualConsole } = require('jsdom');
+const fs = require('fs');
 const path = require('path');
 const BASE = 'http://127.0.0.1:8765/index.html';
 
@@ -173,8 +174,11 @@ const BASE = 'http://127.0.0.1:8765/index.html';
   const wrongItems = qa('#study-wrap .g-wrong-item');
   ok('结算页列出这一轮错的', wrongItems.length === 1, wrongItems.length + ' 条');
   const restNum = +((resTxt.match(/还剩\s*(\d+)\s*条/) || [])[1] || -1);
-  // 单条测验是初级条目：剩余数必须是「初级未学」，不能是全库 210
-  ok('剩余统计按本轮等级算', restNum >= 0 && restNum <= 70, '还剩 ' + restNum + ' 条');
+  // 单条测验是初级条目：剩余数必须是「初级未学」，不能是全库。
+  // 分母从数据里读，别写死 —— 初级从 70 补到 88 时，写死 70 的断言就假失败了。
+  const lvN = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'grammar.json'), 'utf8'))
+    .filter(g => g.level === '初级').length;
+  ok('剩余统计按本轮等级算', restNum >= 0 && restNum <= lvN, '还剩 ' + restNum + ' 条 / 初级共 ' + lvN + ' 条');
 
   wrongItems[0].click();
   await wait(420);
