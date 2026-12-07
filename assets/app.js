@@ -4044,6 +4044,12 @@ function gStudyActs(byArrow) {
     const ag = pick('[data-g="again"]');
     return kn ? { l: ag, r: kn } : null;
   }
+  if (GSes.phase === 'quiz') {
+    /* 答完之后 → 就是「下一题」，跟单词那边的答题面一致；
+       还没答就什么都不做 —— 语法这里没有跳过，硬给一个「跳过」等于帮人放水。 */
+    const nx = pick('[data-g="next"]');
+    return nx ? { l: null, r: nx } : null;
+  }
   return null;
 }
 
@@ -4339,7 +4345,23 @@ async function boot() {
       return;
     }
 
-    if (!Ses.on) return;
+    /* 语法背诵跟单词背词共用这一层外壳，按钮却叫 data-g ——
+       数字键和空格在这儿一直没接，可设置页明写着「1–4 选项 · 空格/回车 翻面与继续」，
+       用户在语法测验里按 1 就是纯静音。方向键那边早就分过流了，这里也得跟。 */
+    if (!Ses.on) {
+      if (typeof GSes === 'undefined' || !GSes.on) return;
+      const gopts = document.querySelectorAll('#study-wrap [data-gopt]');
+      if (gopts.length && ['1', '2', '3', '4'].indexOf(e.key) >= 0) {
+        e.preventDefault(); gopts[+e.key - 1].click(); return;
+      }
+      if (e.code === 'Space' || e.key === 'Enter') {
+        const gnx = document.querySelector('#study-wrap [data-g="next"]');
+        const gfl = document.querySelector('#study-wrap [data-g="flip"]');
+        if (gnx) { e.preventDefault(); gnx.click(); }
+        else if (gfl) { e.preventDefault(); gfl.click(); }
+      }
+      return;
+    }
     const opts = document.querySelectorAll('#study-wrap .opt');
     if (opts.length && ['1', '2', '3', '4'].indexOf(e.key) >= 0) {
       e.preventDefault(); opts[+e.key - 1].click();

@@ -225,6 +225,46 @@ const BASE = process.env.KR_BASE || 'http://127.0.0.1:8765/index.html';
     if (gClose) { gClose.click(); await wait(300); }
   }
 
+  // ---- ⑤-b 语法测验里的数字键 / 回车 / →
+  //
+  // 语法背诵跟背词共用 #study-wrap，按钮却叫 data-g。keydown 里原来只有
+  // `if (!Ses.on) return;` 一刀切，于是语法测验里按 1、按空格全是静音，
+  // 可设置页明写着「1–4 选项 · 空格/回车 翻面与继续」。这条链一直没人验过。
+  console.log('\n== 语法测验的键盘（数字键 / 回车 / →）==');
+  await nav('grammar');
+  const toQuiz = async () => {
+    for (let i = 0; i < 10; i++) {
+      if (q('#study-wrap [data-gopt]')) return true;
+      await key('ArrowRight');
+    }
+    return !!q('#study-wrap [data-gopt]');
+  };
+  const gs2 = q('[data-gstart]');
+  if (!gs2) { ok('语法页有背诵入口', false); }
+  else {
+    gs2.click();
+    await wait(520);
+    ok('能走到语法测验面', await toQuiz());
+    const gOpts = qa('#study-wrap [data-gopt]');
+    ok('语法测验面是四选一', gOpts.length === 4, gOpts.length + ' 个');
+    const q0 = step();
+    await key('1');
+    ok('语法测验里按 1 能答题', !!q('#study-wrap .feedback'),
+      ((q('#study-wrap .feedback') || {}).textContent || '').trim().slice(0, 16));
+    await key('Enter');
+    ok('答完按回车进下一题', step() === q0 + 1, q0 + ' → ' + step());
+    const q1 = step();
+    if (await toQuiz()) {
+      await key('1');
+      await key('ArrowRight');
+      ok('答完按 → 也能进下一题', step() === q1 + 1, q1 + ' → ' + step());
+    } else {
+      ok('答完按 → 也能进下一题', false, '没回到测验面');
+    }
+    const gc2 = q('#study-wrap [data-g="close"]');
+    if (gc2) { gc2.click(); await wait(300); }
+  }
+
   // ---- 全跳过：结算页不能给「0%」这种假评分 ----
   //
   // 经典模式下每张卡是「正面 → 背面 → 一道测验」，测验面上按 → 是「跳过」。

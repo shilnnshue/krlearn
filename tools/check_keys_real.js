@@ -252,6 +252,32 @@ class CDP {
     await ev(`(() => { const b = document.querySelector('#study-wrap [data-ses="close"]'); if (b) b.click(); return !!b; })()`);
     await sleep(350);
 
+    /* ④-f 语法测验：数字键 / 空格。
+       语法跟背词共用 #study-wrap，按钮叫 data-g，keydown 里原来一刀
+       `if (!Ses.on) return;` 就把数字键和空格全挡掉了 —— 设置页却写着
+       「1–4 选项 · 空格/回车 翻面与继续」。这条只有真实按键才验得出来。 */
+    console.log('\n\033[1m== 语法测验：数字键 / 空格 ==\033[0m');
+    await ev(`location.hash = '#grammar'`);
+    await sleep(650);
+    const gOpen = await ev(`(() => { const b = document.querySelector('[data-gstart]'); if (!b) return false; b.click(); return true; })()`);
+    if (!gOpen) {
+      ok(false, '语法背诵能打开', '语法页没有背诵入口');
+    } else {
+      for (let i = 0; i < 6; i++) {
+        if (await ev(`document.querySelectorAll('#study-wrap [data-gopt]').length > 0`)) break;
+        await right();
+      }
+      ok(await ev(`document.querySelectorAll('#study-wrap [data-gopt]').length === 4`), '语法测验面是四选一');
+      await press('1', 49);
+      ok(await ev(`!!document.querySelector('#study-wrap .feedback')`), '语法测验里真实按 1 能答题',
+        await ev(`((document.querySelector('#study-wrap .feedback') || {}).textContent || '').trim().slice(0, 12)`));
+      await press(' ', 32, 'Space');
+      ok(await ev(`!document.querySelector('#study-wrap [data-g="next"]')`), '空格推进到下一题',
+        await ev(`((document.querySelector('#study-wrap .study-top') || {}).textContent || '').replace(/[^0-9/]/g, '')`));
+      await ev(`(() => { const b = document.querySelector('#study-wrap [data-g="close"]'); if (b) b.click(); return !!b; })()`);
+      await sleep(350);
+    }
+
     /* ⑤ 鼠标兜底：两侧翻页钮（键盘焦点拿不到时唯一的出口） */
     console.log('\n\033[1m== 两侧翻页钮 ==\033[0m');
     await ev(`location.hash = '#home'`);
