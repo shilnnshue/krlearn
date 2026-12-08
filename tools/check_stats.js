@@ -208,6 +208,96 @@ function progOf(o) {
     s.dom.window.close();
   }
 
+  // ---------- 五、语法：手动标过「已学会」的，不能再被推回复习 ----------
+  // 「标记为已学会」的潜台词是「这条我认了，别再推给我」。以前它只挡住了「学新」
+  // （gFresh 走 gSeen），没挡住复习（gDue 只看 gprog）—— 标完下一轮背诵照样排在最前面，
+  // 按钮还写着「先复习 1 条」，看着像那个开关根本没用。
+  console.log('\n== 五、语法：标了「已学会」就不再进复习 ==');
+  const gSeed = (o) => Object.assign({
+    due: Date.now() - 86400000, stability: 1, difficulty: 5, elapsed_days: 1,
+    scheduled_days: 1, reps: 2, lapses: 0, state: 2, last_review: Date.now() - 86400000, mastered: false,
+  }, o || {});
+  const subTxt = (q) => ((q('#view .g-start-sub') || {}).textContent || '').replace(/\s+/g, ' ').trim();
+  const btnTxt = (q) => ((q('#view [data-gstart]') || {}).textContent || '').replace(/\s+/g, ' ').trim();
+  const numOf = (t, k) => {
+    const m = t.match(new RegExp(k + '\\s*(\\d+)'));
+    return m ? +m[1] : -1;
+  };
+  {
+    const s = await boot(JSON.stringify({
+      settings: { deck: 'yonsei1' },
+      grammarDone: { g001: Date.now() - 1000 },   // 手动标「已学会」
+      gprog: { g001: gSeed() },                   // 但以前练过，进度已到期
+    }));
+    const { q, nav, wait } = s;
+    await nav('grammar');
+    const sub = subTxt(q);
+    ok(numOf(sub, '到期待复习') === 0, '标了「已学会」的语法不算进「到期待复习」', sub);
+    ok(/已学过\s*1/.test(sub), '它仍然算在「已学过」里（不是从册子里消失）', sub);
+    ok(!/先复习/.test(btnTxt(q)), '按钮不再说「先复习」', btnTxt(q));
+
+    const st = q('#view [data-gstart]');
+    if (st) { st.click(); await wait(600); }
+    const front = ((q('#study-wrap') || {}).textContent || '').replace(/\s+/g, ' ').trim();
+    ok(!/-고 싶다/.test(front), '它不会被排进这一轮', front.slice(0, 40) || '没开起来');
+    ok(s.errs.length === 0, '没有 JS 错误', s.errs.slice(0, 2).join(' | ') || '无');
+    s.dom.window.close();
+  }
+
+  // ---------- 六、语法：等级筛选后，顶上的数和列表必须是同一档 ----------
+  // 筛到「初级」还写「未学 243 · 到期待复习 8 · 已学过 11」，可眼前只有 88 条初级，
+  // 8 条到期还全在高级里，按钮却写「学新 20 条」—— 数字跟下面列的不是一个口径。
+  console.log('\n== 六、语法：等级筛选后三个数跟列表同口径 ==');
+  {
+    const gp = {};
+    // g096~g103 是高级（id 不按等级连排，别按序号猜）
+    for (let i = 96; i <= 103; i++) gp['g' + String(i).padStart(3, '0')] = gSeed();
+    const s = await boot(JSON.stringify({
+      settings: { deck: 'yonsei1' },
+      grammarDone: { g001: 1, g002: 1, g003: 1 },   // 三条初级标了已学会
+      gprog: gp,
+    }));
+    const { q, nav, wait } = s;
+    const chip = (name) => [...q('#view').querySelectorAll('[data-gf]')].find(b => b.dataset.gf === name);
+    const chipN = (name) => { const b = chip(name); return b ? +((b.textContent || '').match(/(\d+)/) || [])[1] : -1; };
+    await nav('grammar');
+
+    chip('初级').click(); await wait(220);
+    const subL = subTxt(q);
+    const cL = chipN('初级');
+    ok(numOf(subL, '未学') + numOf(subL, '已学过') === cL,
+      '筛「初级」：未学 + 已学过 = 初级总条数', numOf(subL, '未学') + ' + ' + numOf(subL, '已学过') + ' vs ' + cL);
+    ok(numOf(subL, '到期待复习') === 0, '筛「初级」：到期数只数初级（那 8 条在高级）', subL);
+    ok(!/先复习/.test(btnTxt(q)), '筛「初级」：按钮不说「先复习」', btnTxt(q));
+    const foldTxt = ((q('#view #g-fold-txt') || {}).textContent || '').trim();
+    const foldRows = [...q('#view').querySelectorAll('#g-list-done .g-item')]
+      .filter(it => it.style.display !== 'none').length;
+    ok(/已学过\s*3\s*条/.test(foldTxt) && foldRows === 3, '折叠区标题数 = 里面露着的条数',
+      foldTxt + ' / 露着 ' + foldRows + ' 条');
+
+    chip('高级').click(); await wait(220);
+    const subH = subTxt(q);
+    const cH = chipN('高级');
+    ok(numOf(subH, '未学') + numOf(subH, '已学过') === cH,
+      '筛「高级」：未学 + 已学过 = 高级总条数', numOf(subH, '未学') + ' + ' + numOf(subH, '已学过') + ' vs ' + cH);
+    ok(numOf(subH, '到期待复习') === 8 && /先复习\s*8/.test(btnTxt(q)),
+      '筛「高级」：到期 8 条，按钮也说到期 8 条', subH + ' || ' + btnTxt(q));
+
+    chip('全部').click(); await wait(220);
+    const subA = subTxt(q);
+    ok(numOf(subA, '未学') + numOf(subA, '已学过') === 254,
+      '切回「全部」：两个数加起来是全库 254 条', subA);
+
+    // 这一档一条都没学过，就别留一个「✓ 已学过 0 条」的折叠条占着地方
+    chip('中级').click(); await wait(220);
+    const foldMid = q('#view #g-fold');
+    ok(!foldMid || foldMid.hidden === true, '筛到一条没学过的档：不显示「已学过 0 条」的折叠条',
+      foldMid ? (foldMid.hidden ? '藏起来了' : '还露着') : '整个不渲染');
+
+    ok(s.errs.length === 0, '没有 JS 错误', s.errs.slice(0, 2).join(' | ') || '无');
+    s.dom.window.close();
+  }
+
   console.log('\n' + (bad ? 'RESULT: FAIL（' + bad + ' 项）' : 'RESULT: PASS'));
   process.exit(bad ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

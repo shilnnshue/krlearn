@@ -2734,6 +2734,43 @@ function gStartLabel(level) {
   return '开始背诵 · 学新 ' + Math.min(fresh, G_NEW_BATCH) + ' 条';
 }
 
+/* 列表页顶上那三个数的口径：跟着当前等级筛选走。
+   筛到「初级」还写「未学 243 · 到期待复习 8 · 已学过 11」，可眼前只有 88 条初级，
+   这两个数加起来 254 也对不上 88；到期那 8 条还全在高级里，按钮却写着「学新 20 条」——
+   跟之前「生词本 12 点进去 0 个」是同一个病：数字跟自己下面列的东西不是一个口径。
+   跟着筛选走之后，未学 + 已学过 正好等于那颗 chip 上的条数（初级 88 = 63 + 25），
+   三个数自己就能对上，一瞄就知道没漏。
+   「未学」那颗 chip 自己的计数仍是全库 —— 它是个跨等级的筛选项，不是某一级。 */
+function gListCounts() {
+  const all = grammarAll();
+  const lv = gStartLevel();
+  const inLv = g => !lv || g.level === lv;
+  return {
+    undone: all.filter(g => inLv(g) && !gSeen(g)).length,
+    done: all.filter(g => inLv(g) && gSeen(g)).length,
+    due: gDue().filter(inLv).length,
+  };
+}
+
+/* 顶上一整行的内容。筛选落在某一档时，行首直接写「初级：」——
+   不然「未学 85」跟上面 chip 的「未学 243」并排放着，看着像两个数字在打架，
+   其实一个说的是这一档、一个说的是全库。标上归属就没人误会了。
+   这一行原来在 viewGrammar 和换筛选的两处各拼了一遍，收成一处。 */
+function gSubHtml() {
+  const c = gListCounts();
+  const lv = gStartLevel();
+  return (lv ? `<b>${esc(lv)}</b>：` : '')
+    + `未学 <b>${c.undone}</b> · 到期待复习 <b>${c.due}</b> · 已学过 <b>${c.done}</b>`;
+}
+
+/* 换筛选时把顶上这一行整段重画。只换按钮文案、数字留在旧口径的话，
+   「到期待复习 8」会配着「学新 20 条」—— 那 8 条其实全在别的等级里，
+   用户点下去一条都没复习到，只会觉得这数字是假的。 */
+function syncGSub() {
+  const sub = document.querySelector('.g-start-sub');
+  if (sub) sub.innerHTML = gSubHtml();
+}
+
 function viewGrammar() {
   const all = grammarAll();
   if (!all.length) {
@@ -2746,11 +2783,13 @@ function viewGrammar() {
 
   // 「未学」是筛选条件而不是级别，单独放在最前面，因为这是日常最常用的视图
   // 口径：背诵模式里练过的、手动标过已学会的，都算「学过」，不再出现在主列表
+  // 主列表 / 折叠区的**数据源**始终是全库：筛选是就地过滤 DOM 的，
+  // 只渲染当前这一级的话，切回「全部」就再也拿不回别的等级（节点根本不在文档里）。
   const doneList = all.filter(g => gSeen(g));
   const mainList = all.filter(g => !gSeen(g));
-  const undone = mainList.length;
-  cnt['未学'] = undone;
-  const due = gDue().length;
+  cnt['未学'] = mainList.length;
+  // 折叠区标题那个数也跟着筛选走（顶上的三个数由 gSubHtml 自己算）
+  const doneN = gListCounts().done;
 
   const chips = ['全部', '未学', '初级', '中级', '高级'].filter(k => cnt[k])
     .map(k => `<button class="chip ${gFilter === k ? 'on' : ''}" data-gf="${k}">`
@@ -2763,7 +2802,7 @@ function viewGrammar() {
   const fold = doneList.length ? `
     <div class="g-fold" id="g-fold">
       <button class="g-fold-btn" data-gfold="1">
-        <span id="g-fold-txt">✓ 已学过 ${doneList.length} 条</span>
+        <span id="g-fold-txt">✓ 已学过 ${doneN} 条</span>
         <span class="g-fold-ar">${gDoneOpen ? '收起' : '展开'}</span>
       </button>
       <div class="g-list g-list-done" id="g-list-done"${gDoneOpen ? '' : ' hidden'}>${doneList.map(gItemHtml).join('')}</div>
@@ -2774,10 +2813,7 @@ function viewGrammar() {
     <button class="btn btn-primary btn-block" data-gstart="mix">
       ${gStartLabel(gStartLevel())}
     </button>
-    <div class="g-start-sub">
-      未学 <b>${undone}</b> · 到期待复习 <b>${due}</b> · 已学过 <b>${doneList.length}</b>
-      <span id="g-lv-tip">${gStartLevel() ? `　·　当前只背 <b>${gStartLevel()}</b>` : ''}</span>
-    </div>
+    <div class="g-start-sub">${gSubHtml()}</div>
   </div>
   <div class="g-intro">共 <b>${all.length}</b> 条语法，每条给到「接续 → 意思 → 例句 → 易错点」。</div>
   <div class="g-filters">${chips}</div>
@@ -2932,9 +2968,14 @@ function gGrade(gid, rating) {
 function gSeen(g) {
   return !!(gIsDone(g.id) || gProgOf(g.id));
 }
+/* 「到期待复习」和复习队列共用这一个口径。
+   手动标过「已学会」的条目要排掉：那个开关的意思就是「这条我认了，别再推给我」。
+   可以前只挡住了「学新」（gFresh 走 gSeen），没挡住复习 —— 用户标完已学会，
+   下一轮背诵照样被排在最前面，按钮还写着「先复习 1 条」，看着像那个开关根本没用。 */
 function gDue() {
   const now = Date.now();
   return grammarAll().filter(g => {
+    if (gIsDone(g.id)) return false;
     const p = gProgOf(g.id);
     return p && !p.mastered && p.state !== ST.New && p.due <= now;
   }).sort((a, b) => gProgOf(a.id).due - gProgOf(b.id).due);
@@ -3824,10 +3865,16 @@ function bindView() {
         });
         // 搜到了就自动展开，搜索框清空后回到用户自己的折叠状态
         doneBox.hidden = q ? doneHit === 0 : !gDoneOpen;
+        // 当前等级下已学过的条数（搜索不算在里面，搜索是「匹配 M」那一半）
+        const lvDone = [...doneBox.querySelectorAll('.g-item')].filter(it => lvOk(it)).length;
+        // 这一档一条都没学过（比如刚开始只学初级，筛到高级）就别留一个「已学过 0 条」的折叠条
+        const foldWrap = $('#g-fold');
+        if (foldWrap) foldWrap.hidden = lvDone === 0;
         const txt = $('#g-fold-txt');
         if (txt) {
-          const n = doneBox.querySelectorAll('.g-item').length;
-          txt.textContent = q ? `✓ 已学过 ${n} 条　匹配 ${doneHit}` : `✓ 已学过 ${n} 条`;
+          /* 数的是「筛完还在这一档里的」，不是 DOM 里的全部。
+             以前筛到初级，标题写「已学过 11 条」，展开只有 3 条 —— 标题跟自己列的东西对不上。 */
+          txt.textContent = q ? `✓ 已学过 ${lvDone} 条　匹配 ${doneHit}` : `✓ 已学过 ${lvDone} 条`;
         }
         const ar = document.querySelector('.g-fold-ar');
         if (ar) ar.textContent = doneBox.hidden ? '展开' : '收起';
@@ -3847,8 +3894,7 @@ function bindView() {
         // 列表是就地过滤 DOM（不重渲染，免得输入框失焦），所以按钮得手动同步一次。
         const sb = document.querySelector('[data-gstart]');
         if (sb) sb.textContent = gStartLabel(gStartLevel());
-        const tip = document.getElementById('g-lv-tip');
-        if (tip) tip.innerHTML = gStartLevel() ? `　·　当前只背 <b>${gStartLevel()}</b>` : '';
+        syncGSub();
       });
     });
     applyG();          // 从详情页返回时把之前的筛选状态还原
