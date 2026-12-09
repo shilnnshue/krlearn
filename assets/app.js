@@ -537,8 +537,26 @@ function masteredCount() {
    换过词本的人会看到「生词本 12」「错题在册 9」，点进去是 0 个：
    数字对不上列表，比数字不显示更让人不信任。
    统一收敛到这两个函数，跟旁边「本词本已学 / 已掌握」同一口径。 */
+/* 生词本 = 「我收进来了、还没学」的词。
+   - 收藏是个人清单，跟着人走、不跟词本走：在延世 1 里收的词，切到「全库」也得找得到
+     （以前只列当前词本的词，换个词本就成了「收藏不见了」）。
+   - 学过的就不该再当生词摆着了。但不能让它凭空消失 —— 收进页面底部的折叠区，
+     想回看还在。
+   「学过」跟 learnedCount 用同一把尺：有进度且 state 不是 New。 */
+function starredAll() {
+  return Object.keys(DB.progress || {})
+    .filter(id => DB.progress[id] && DB.progress[id].starred)
+    .map(id => word(id))
+    .filter(Boolean);
+}
+function isWordLearned(w) {
+  const p = DB.progress[w.id];
+  return !!(p && p.state !== ST.New);
+}
+/* 首页那个数字 = 待学的个数，跟点进去主列表的条数一致。
+   学过的那些在折叠区，标题上也写着「已学过 N」，两个数自己就能对上。 */
 function starredCount() {
-  return deckWords().filter(w => DB.progress[w.id] && DB.progress[w.id].starred).length;
+  return starredAll().filter(w => !isWordLearned(w)).length;
 }
 function wrongCount() {
   return deckWords().filter(w => DB.progress[w.id] && DB.progress[w.id].wrong > 0).length;
@@ -1058,7 +1076,7 @@ function viewHome() {
       <div class="r-main"><div class="r-title">已背单词</div><div class="r-sub">点开看全部，能单独再练</div></div>
       <div class="r-val">${learned || ''}</div>${ICON.chev}</div>
     <div class="row click" data-go="list/starred">
-      <div class="r-main"><div class="r-title">生词本</div><div class="r-sub">收藏的重点词</div></div>
+      <div class="r-main"><div class="r-title">生词本</div><div class="r-sub">收进来还没学的词 · 学过的收进去</div></div>
       <div class="r-val">${starredN || ''}</div>${ICON.chev}</div>
     <div class="row click" data-go="list/wrong">
       <div class="r-main"><div class="r-title">错题集</div><div class="r-sub">答错过的词，答对一次就少一个</div></div>
@@ -1443,6 +1461,18 @@ function autoReadBack(w) {
     });
   }
   if (seq.length) playSeq(seq);
+}
+
+/* 语法讲解卡翻面后的自动朗读。
+   语法形态本身没有音频（`-아/어요` 这种带标注符号的形态念不出来），能念的只有例句，
+   所以「自动读单词」这一档在语法这边落在**第一条例句**上：翻面就出声，但只念一句，
+   不会一翻面就哗啦啦三句。开了「自动读例句」才整组连着念完，跟单词卡一个规矩。 */
+function gAutoRead(g) {
+  const st = DB.settings || {};
+  if (!st.autoWord && !st.autoSent) return;
+  if (!g || !g.ex || !g.ex.length) return;
+  const list = st.autoSent ? g.ex : g.ex.slice(0, 1);
+  playSeq(list.map((e, i) => ({ src: URLS.gex(g.id, i + 1), el: null, text: e.kr })));
 }
 
 function renderStudy() {
@@ -2358,11 +2388,56 @@ function viewEntry(id) {
 }
 
 /* ==================== 列表 ==================== */
-let listLimit = 80, listKind = '';
+let listLimit = 80, listKind = '', starOpen = false;
+
+/* 列表里的一行。几个列表共用一份，免得各写一遍慢慢长歪。 */
+function wRowHtml(w, kind, missOf) {
+  const p = DB.progress[w.id] || {};
+  const sub = esc(w.chinese)
+    + (p.wrong ? '　·　错 ' + p.wrong + ' 次' : '')
+    + (missOf && missOf[w.id] ? '　·　最近错 ' + relDay(missOf[w.id]) : '');
+  return `<div class="row">
+        <div class="r-main click" data-entry="${w.id}">
+          <div class="r-title kr" style="font-size:16px">${esc(w.korean)}</div>
+          <div class="r-sub">${sub}</div>
+        </div>
+        ${statePill(w)}
+        ${kind === 'mastered' ? `<button class="pill" data-master="${w.id}" style="cursor:pointer">移回</button>` : ''}
+        ${spk(URLS.word(w.id), 28, null, w.korean)}
+      </div>`;
+}
+
+/* 生词本单独一页：主列表只放「还没学的」，学过的收进折叠区（跟语法页一个路子）。
+   标题把两个数都写出来 —— 首页那个数跟「待学」对齐，点进去看到的是同一件事，
+   不会出现「写了 3，进来 0 个」；学过的也不会以为自己被删了。 */
+function viewStarred() {
+  TITLES.list = '生词本';
+  const all = starredAll();
+  const fresh = all.filter(w => !isWordLearned(w));
+  const learnt = all.filter(isWordLearned);
+  const shown = fresh.slice(0, listLimit);
+  const lshown = learnt.slice(0, listLimit);
+  return `
+  <div class="sec-title" style="margin-top:16px">生词本 · ${fresh.length} 个待学${learnt.length ? `　·　已学过 ${learnt.length}` : ''}</div>
+  ${fresh.length ? `<div class="card">${shown.map(w => wRowHtml(w, 'starred')).join('')}</div>`
+    : `<div class="empty"><div class="ic">∅</div>
+        <div class="t">${learnt.length ? '收进来的词都学过了' : '这里还是空的'}</div>
+        <div class="t">${learnt.length ? '学过的都收在下面，想回看点开就是' : '词条页可以加进来'}</div></div>`}
+  ${fresh.length > shown.length ? `<button class="btn btn-ghost btn-block" style="margin-top:14px" data-act="morelist">还有 ${fresh.length - shown.length} 个 · 显示更多</button>` : ''}
+  ${learnt.length ? `<div class="g-fold" style="margin-top:18px">
+    <button class="g-fold-btn" data-act="starfold">
+      <span>✓ 已学过 ${learnt.length} 个</span>
+      <span class="g-fold-ar">${starOpen ? '收起' : '展开'}</span>
+    </button>
+    <div class="card" style="margin-top:9px"${starOpen ? '' : ' hidden'}>${lshown.map(w => wRowHtml(w, 'starred')).join('')}</div>
+  </div>` : ''}
+  `;
+}
+
 function viewList(kind) {
   if (listKind !== kind) { listKind = kind; listLimit = 80; }   // 换列表就回到第一屏
+  if (kind === 'starred') return viewStarred();
   const MAP = {
-    starred: ['生词本', w => DB.progress[w.id] && DB.progress[w.id].starred],
     wrong: ['错题集', w => DB.progress[w.id] && DB.progress[w.id].wrong > 0],
     learned: ['已背单词', w => DB.progress[w.id] && DB.progress[w.id].state !== ST.New],
     learning: ['在学词本', w => DB.progress[w.id] && DB.progress[w.id].state !== ST.New && !DB.progress[w.id].mastered],
@@ -2379,18 +2454,8 @@ function viewList(kind) {
 
   return `
   <div class="sec-title" style="margin-top:16px">${cfg[0]} · ${list.length} 个</div>
-  ${list.length ? `<div class="card">
-    ${shown.map(w => `
-      <div class="row">
-        <div class="r-main click" data-entry="${w.id}">
-          <div class="r-title kr" style="font-size:16px">${esc(w.korean)}</div>
-          <div class="r-sub">${esc(w.chinese)}${DB.progress[w.id] && DB.progress[w.id].wrong ? '　·　错 ' + DB.progress[w.id].wrong + ' 次' : ''}${missOf[w.id] ? '　·　最近错 ' + relDay(missOf[w.id]) : ''}</div>
-        </div>
-        ${statePill(w)}
-        ${kind === 'mastered' ? `<button class="pill" data-master="${w.id}" style="cursor:pointer">移回</button>` : ''}
-        ${spk(URLS.word(w.id), 28, null, w.korean)}
-      </div>`).join('')}
-  </div>` : `<div class="empty"><div class="ic">∅</div><div class="t">这里还是空的</div></div>`}
+  ${list.length ? `<div class="card">${shown.map(w => wRowHtml(w, kind, missOf)).join('')}</div>`
+    : `<div class="empty"><div class="ic">∅</div><div class="t">这里还是空的</div></div>`}
   ${list.length > shown.length ? `<button class="btn btn-ghost btn-block" style="margin-top:14px" data-act="morelist">还有 ${list.length - shown.length} 个 · 显示更多</button>` : ''}
   ${kind === 'wrong' && list.length ? `<button class="btn btn-ghost btn-block" style="margin-top:16px" data-act="drill">专项复习错题（${list.length}）</button>` : ''}
   `;
@@ -3025,7 +3090,7 @@ function startGram(kind, level, list, startAt) {
     phase: '', cur: null,
     quiz: null, rec: {}, quizOf: {},
     stats: { right: st0 ? st0.right | 0 : 0, wrong: st0 ? st0.wrong | 0 : 0 },
-    gwrong: gw0 ? gw0.slice() : [], stamp: 0
+    gwrong: gw0 ? gw0.slice() : [], stamp: 0, readIdx: -1
   });
   $('#study-wrap').style.display = 'flex';
   gNext();
@@ -3143,6 +3208,12 @@ function renderGram() {
 
   box.innerHTML = top + body;
   bindGram();
+  /* 翻到讲解面就念一句。按卡片序号记一次，重渲染不重播
+     （点词查意思、弹词卡都会再走一遍 renderGram）。 */
+  if (GSes.phase === 'back' && g && GSes.readIdx !== GSes.i) {
+    GSes.readIdx = GSes.i;
+    gAutoRead(g);
+  }
 }
 
 function gFrontHtml(g) {
@@ -3961,6 +4032,7 @@ function bindView() {
       if (a === 'test') startSession('test');
       if (a === 'drill') startSession('wrong');
       if (a === 'morelist') { listLimit += 100; render(); return; }
+      if (a === 'starfold') { starOpen = !starOpen; render(); return; }
     if (a === 'declare') {
         const t = document.querySelector('#conj-box');
         if (t) t.classList.remove('open');

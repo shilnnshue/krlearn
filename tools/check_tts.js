@@ -191,6 +191,50 @@ async function open(playImpl, seed) {
     dom.window.close();
   }
 
+  /* 语法卡没有单词音频（`-아/어요` 这种带标注符号的形态念不出来），
+     能念的只有例句。所以「翻面就出声」在语法这边落在**第一条例句**上：
+     出声，但只一条，不会一翻面就哗啦啦三句。 */
+  console.log('\n【H】语法讲解卡翻面 → 自动念第一条例句');
+  {
+    const played = [];
+    const rec = function () { played.push(this.getAttribute('src') || ''); return Promise.resolve(); };
+    const { dom, doc, wait, nav } = await open(rec, { settings: {}, progress: {}, log: {} });
+    await nav('grammar');
+    const st = doc.querySelector('[data-gstart]');
+    ok(!!st, '语法页有「开始背诵」');
+    if (st) st.click();
+    await wait(600);
+    played.length = 0;
+    const fl = doc.querySelector('#study-wrap [data-g="flip"]');
+    ok(!!fl, '语法卡正面有「看讲解」');
+    if (fl) { fl.click(); await wait(700); }
+    ok(played.length === 1 && /audio\/grammar\/ex\/g\d+_1\.mp3/.test(played[0] || ''),
+      '翻面念了第一条例句（且只念一条）', played.join(' , ') || '静音');
+    // 点词查意思会把整页重画一遍，不能因此又念一遍
+    played.length = 0;
+    const kw = doc.querySelector('#study-wrap .kw[data-kw]') || doc.querySelector('#study-wrap .kw');
+    if (kw) { kw.click(); await wait(400); }
+    ok(played.length === 0, '重画一次不会重播', played.join(' , ') || '静音');
+    dom.window.close();
+  }
+
+  console.log('\n【I】关掉两个朗读开关 → 语法翻面也静音');
+  {
+    const played = [];
+    const rec = function () { played.push(this.getAttribute('src') || ''); return Promise.resolve(); };
+    const { dom, doc, wait, nav } = await open(rec,
+      { settings: { autoWord: false, autoSent: false }, meta: { autoV: 1, autoTouched: 1 }, progress: {}, log: {} });
+    await nav('grammar');
+    const st = doc.querySelector('[data-gstart]');
+    if (st) st.click();
+    await wait(600);
+    played.length = 0;
+    const fl = doc.querySelector('#study-wrap [data-g="flip"]');
+    if (fl) { fl.click(); await wait(600); }
+    ok(played.length === 0, '关掉之后翻面不出声', played.join(' , ') || '静音');
+    dom.window.close();
+  }
+
   console.log('\n' + (bad ? 'RESULT: FAIL（' + bad + ' 项）' : 'RESULT: PASS'));
   process.exit(bad ? 1 : 0);
 })();

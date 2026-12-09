@@ -55,10 +55,11 @@ const dayKey = (back) => {
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 };
 
-/* 存进去的这几个 id 不在延世 1 的词表里 —— 模拟「以前学过别的词本」 */
+/* 只存在于「国语院 C」、不在延世 1 里的两个真词 —— 模拟「以前在别的词本里收过 / 错过」。
+   w0115 신청하다（只收藏、还没学）、w0135 운명（答错过） */
 const OUTSIDE = {
-  w9001: { starred: true, wrong: 3, state: 2 },
-  w9002: { starred: false, wrong: 1, state: 2 },
+  w0115: { starred: true, state: 0 },
+  w0135: { wrong: 3, state: 2 },
 };
 function progOf(o) {
   return Object.assign({
@@ -97,8 +98,11 @@ function progOf(o) {
     return t === '' ? 0 : (+t || 0);
   };
 
-  // ---------- 一、以前学过别的词本：数字不能比列表多 ----------
-  console.log('\n== 一、别的词本的收藏 / 错题不算进当前词本 ==');
+  // ---------- 一、生词本跟着人走，错题集按词本 ----------
+  // 生词本是「我收进来了、还没学」的个人清单：在延世 1 里收的词，切到全库也得找得到，
+  // 反过来在别的词本里收的词，回到延世 1 也不该「收藏不见了」。
+  // 错题集不一样 —— 它要按当前词本专项练，混进别的词本的错题反而乱。
+  console.log('\n== 一、生词本跨词本，错题集仍按词本 ==');
   {
     const progress = {};
     Object.keys(OUTSIDE).forEach(k => { progress[k] = progOf(OUTSIDE[k]); });
@@ -107,10 +111,12 @@ function progOf(o) {
 
     await nav('home');
     const homeStar = homeVal(q, 'list/starred');
-    ok(homeStar === 0, '首页「生词本」不算别的词本里的词', homeStar + ' 个');
+    ok(homeStar === 1, '首页「生词本」数到别的词本里收的词', homeStar + ' 个');
 
     const sl = await listCount(q, nav, 'list/starred');
     ok(sl.n === homeStar, '首页生词本数 = 生词本列表条数', homeStar + ' / ' + sl.t);
+    ok(/신청하다/.test((q('#view') || {}).textContent || ''), '切到延世 1 也看得到那条收藏',
+      sl.t);
 
     const wl = await listCount(q, nav, 'list/wrong');
     await nav('stats');
@@ -294,6 +300,45 @@ function progOf(o) {
     ok(!foldMid || foldMid.hidden === true, '筛到一条没学过的档：不显示「已学过 0 条」的折叠条',
       foldMid ? (foldMid.hidden ? '藏起来了' : '还露着') : '整个不渲染');
 
+    ok(s.errs.length === 0, '没有 JS 错误', s.errs.slice(0, 2).join(' | ') || '无');
+    s.dom.window.close();
+  }
+
+  // ---------- 七、收藏了又学过的词：不再当生词摆着，收进折叠区 ----------
+  // 「生词本」顾名思义是待学的词。学过之后还跟没学的混在一列，等于同一个词
+  // 同时出现在「生词本」和「已背单词」两个列表里 —— 用户会觉得生词本永远清不完。
+  console.log('\n== 七、生词本里学过的词收进折叠区 ==');
+  {
+    const s = await boot(JSON.stringify({
+      settings: { deck: 'yonsei1' },
+      progress: {
+        w0001: progOf({ starred: true, state: 2 }),   // 먹다：收过、已经学了
+        w0002: progOf({ starred: true, state: 0 }),   // 가다：收过、还没学
+      },
+    }));
+    const { q, nav, wait } = s;
+    // 只数真正露着的行：折叠区是 hidden 的，querySelectorAll 会把里面的一起抓出来
+    const visRows = () => [...q('#view').querySelectorAll('.card .row')].filter(n => {
+      for (let e = n; e; e = e.parentElement) if (e.hidden) return false;
+      return true;
+    }).map(n => ((n.querySelector('.r-title') || {}).textContent || '').trim());
+
+    await nav('home');
+    const homeStar = homeVal(q, 'list/starred');
+    ok(homeStar === 1, '首页只数「还没学」的那 1 个', homeStar + ' 个');
+
+    await nav('list/starred');
+    const title = ((q('#view .sec-title') || {}).textContent || '').replace(/\s+/g, ' ').trim();
+    ok(/1\s*个待学/.test(title) && /已学过\s*1/.test(title), '标题把两个数都写出来', title);
+    const rows = visRows();
+    ok(rows.length === 1 && rows[0] === '가다', '主列表只剩没学过的那一个', JSON.stringify(rows));
+
+    const fold = q('#view [data-act="starfold"]');
+    ok(!!fold && /已学过\s*1\s*个/.test(fold.textContent || ''), '学过的收进折叠区',
+      fold ? fold.textContent.replace(/\s+/g, ' ').trim() : '没有折叠条');
+    if (fold) { fold.click(); await wait(320); }
+    const rows2 = visRows();
+    ok(rows2.length === 2 && rows2.indexOf('먹다') >= 0, '展开还在，收藏没被删掉', JSON.stringify(rows2));
     ok(s.errs.length === 0, '没有 JS 错误', s.errs.slice(0, 2).join(' | ') || '无');
     s.dom.window.close();
   }
